@@ -91,12 +91,8 @@
           "name": "app_setup_root_geography_id_geographies_id_fk",
           "tableFrom": "app_setup",
           "tableTo": "geographies",
-          "columnsFrom": [
-            "root_geography_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["root_geography_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -163,10 +159,7 @@
       "compositePrimaryKeys": {
         "country_geo_config_country_code_level_key_pk": {
           "name": "country_geo_config_country_code_level_key_pk",
-          "columns": [
-            "country_code",
-            "level_key"
-          ]
+          "columns": ["country_code", "level_key"]
         }
       },
       "uniqueConstraints": {},
@@ -401,12 +394,8 @@
           "name": "external_geography_mappings_source_id_data_sources_id_fk",
           "tableFrom": "external_geography_mappings",
           "tableTo": "data_sources",
-          "columnsFrom": [
-            "source_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["source_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -414,12 +403,8 @@
           "name": "external_geography_mappings_geography_id_geographies_id_fk",
           "tableFrom": "external_geography_mappings",
           "tableTo": "geographies",
-          "columnsFrom": [
-            "geography_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["geography_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -574,12 +559,8 @@
           "name": "geographies_parent_id_geographies_id_fk",
           "tableFrom": "geographies",
           "tableTo": "geographies",
-          "columnsFrom": [
-            "parent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["parent_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -703,12 +684,8 @@
           "name": "geography_boundaries_geography_id_geographies_id_fk",
           "tableFrom": "geography_boundaries",
           "tableTo": "geographies",
-          "columnsFrom": [
-            "geography_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["geography_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -816,12 +793,8 @@
           "name": "solution_repository_assets_solution_id_solution_repository_items_id_fk",
           "tableFrom": "solution_repository_assets",
           "tableTo": "solution_repository_items",
-          "columnsFrom": [
-            "solution_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["solution_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -871,12 +844,8 @@
           "name": "solution_repository_item_taxonomies_solution_id_solution_repository_items_id_fk",
           "tableFrom": "solution_repository_item_taxonomies",
           "tableTo": "solution_repository_items",
-          "columnsFrom": [
-            "solution_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["solution_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -884,12 +853,8 @@
           "name": "solution_repository_item_taxonomies_taxonomy_id_solution_repository_taxonomies_id_fk",
           "tableFrom": "solution_repository_item_taxonomies",
           "tableTo": "solution_repository_taxonomies",
-          "columnsFrom": [
-            "taxonomy_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["taxonomy_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -897,10 +862,7 @@
       "compositePrimaryKeys": {
         "solution_repository_item_taxonomies_solution_id_taxonomy_id_pk": {
           "name": "solution_repository_item_taxonomies_solution_id_taxonomy_id_pk",
-          "columns": [
-            "solution_id",
-            "taxonomy_id"
-          ]
+          "columns": ["solution_id", "taxonomy_id"]
         }
       },
       "uniqueConstraints": {},
@@ -1178,12 +1140,8 @@
           "name": "solution_repository_links_solution_id_solution_repository_items_id_fk",
           "tableFrom": "solution_repository_links",
           "tableTo": "solution_repository_items",
-          "columnsFrom": [
-            "solution_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["solution_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1368,12 +1326,8 @@
           "name": "user_geography_scopes_geography_id_geographies_id_fk",
           "tableFrom": "user_geography_scopes",
           "tableTo": "geographies",
-          "columnsFrom": [
-            "geography_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["geography_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1457,12 +1411,8 @@
           "name": "workspace_geography_scopes_workspace_id_workspaces_id_fk",
           "tableFrom": "workspace_geography_scopes",
           "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1470,12 +1420,8 @@
           "name": "workspace_geography_scopes_geography_id_geographies_id_fk",
           "tableFrom": "workspace_geography_scopes",
           "tableTo": "geographies",
-          "columnsFrom": [
-            "geography_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["geography_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1539,12 +1485,8 @@
           "name": "workspace_hazards_workspace_id_workspaces_id_fk",
           "tableFrom": "workspace_hazards",
           "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1552,12 +1494,8 @@
           "name": "workspace_hazards_taxonomy_id_solution_repository_taxonomies_id_fk",
           "tableFrom": "workspace_hazards",
           "tableTo": "solution_repository_taxonomies",
-          "columnsFrom": [
-            "taxonomy_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["taxonomy_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -1565,10 +1503,7 @@
       "compositePrimaryKeys": {
         "workspace_hazards_workspace_id_taxonomy_id_pk": {
           "name": "workspace_hazards_workspace_id_taxonomy_id_pk",
-          "columns": [
-            "workspace_id",
-            "taxonomy_id"
-          ]
+          "columns": ["workspace_id", "taxonomy_id"]
         }
       },
       "uniqueConstraints": {},
@@ -1655,12 +1590,8 @@
           "name": "workspace_members_workspace_id_workspaces_id_fk",
           "tableFrom": "workspace_members",
           "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1775,12 +1706,8 @@
           "name": "workspaces_owner_geography_id_geographies_id_fk",
           "tableFrom": "workspaces",
           "tableTo": "geographies",
-          "columnsFrom": [
-            "owner_geography_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_geography_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
