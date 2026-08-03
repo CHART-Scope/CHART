@@ -510,6 +510,113 @@
         "description": "Validates role and geography scope, resolves the three-month input window, and creates or reuses an idempotent prediction request in Postgres. A 200 response contains an already completed result; a 202 response identifies queued work that Dagster will execute."
       }
     },
+    "/climate/what-if": {
+      "post": {
+        "tags": [
+          "climate"
+        ],
+        "summary": "Score one interactive what-if temperature against the LBW model",
+        "operationId": "post_what_if_climate_what_if_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatIfRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The scored what-if response including odds ratio, CI, attributable fraction, training-support metadata, and the model's temperature range.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatIfResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "On-demand scorer that backs the dashboard's what-if slider. Resolves the caller's geography_id to its admin_unit and active model block, calls the R DLNM scorer with a flat three-month temperature profile at the requested Celsius value, and returns the odds ratio, 95% CI, attributable fraction, training-support flag, and the model's training temperature range. Stateless: nothing is persisted, so this path can handle high slider-drag volume without touching the durable prediction queue."
+      }
+    },
     "/climate/prediction-requests": {
       "get": {
         "tags": [
@@ -1531,6 +1638,28 @@
         "description": "Records a fitted heat-health curve produced offline by the modeler in R. CHART never fits: publishing this row is the sole path for a new curve to become addressable by the projection pipeline. The endpoint is idempotent on (geography, outcome, git_ref) and requires the internal service token from the CHART_INTERNAL_API_TOKEN environment variable."
       }
     },
+    "/model-catalog": {
+      "get": {
+        "tags": [
+          "model-catalog"
+        ],
+        "summary": "List active model releases known to this installation",
+        "description": "Returns each currently active ModelRelease with its climate hazard, health outcome, and covered admin_units so the planning UI can render hazard and outcome pickers straight from the registry instead of a client-side lookup table. Records reflect the ActiveModelAssignment state at the moment of the call.",
+        "operationId": "list_catalog_model_catalog_get",
+        "responses": {
+          "200": {
+            "description": "The active model releases with taxonomy fields and the admin_units each release is currently assigned to.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/bootstrap-place": {
       "post": {
         "tags": [
@@ -1591,6 +1720,119 @@
           }
         ],
         "description": "Onboarding calls this on setup completion. The service reads the boundary manifest, downloads the two GeoJSON files, walks the district-to-model-area crosswalk, upserts one AdminUnit per model area, and registers (or replaces) the ModelRelease + ActiveModelAssignment so the dashboard immediately reports supportsPrediction=true for those places. Idempotent - running twice with the same manifests is a no-op. Requires the internal service token from the CHART_INTERNAL_API_TOKEN environment variable."
+      }
+    },
+    "/audit/events": {
+      "post": {
+        "tags": [
+          "audit"
+        ],
+        "summary": "Batch-insert one user's client-buffered activity events",
+        "operationId": "post_events_audit_events_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuditBatchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The batch was applied; response reports the number of new rows persisted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditBatchAck"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Idempotent batch insert of user-action events emitted from the Activity buffer in the web client. Dedupe key is (session_id, flush_id, client_seq); retried batches drop duplicates silently. Each row is stamped with the current user id server-side, and the row is joined to prediction_request when present so the Activity drawer can surface run status alongside the click. Retention runs from chart-purge-audit-events (30-day rolling)."
+      },
+      "get": {
+        "tags": [
+          "audit"
+        ],
+        "summary": "List the signed-in user's persisted activity events",
+        "operationId": "get_events_audit_events_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The user's recent events with any hydrated run summary and a next_before cursor for pagination.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Returns one page of the caller's own recorded activity events in newest-first order for the Activity drawer's durable history feed. Records referencing a prediction_request are hydrated with a compact run summary (status, planning_date, admin_unit_name). Users can only read their own events; there is no cross-user access."
       }
     },
     "/live": {
@@ -1662,6 +1904,302 @@
   },
   "components": {
     "schemas": {
+      "AuditBatchAck": {
+        "properties": {
+          "inserted": {
+            "type": "integer",
+            "title": "Inserted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inserted"
+        ],
+        "title": "AuditBatchAck"
+      },
+      "AuditBatchIn": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Session Id"
+          },
+          "flush_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Flush Id"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEventIn"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Events"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session_id",
+          "flush_id",
+          "events"
+        ],
+        "title": "AuditBatchIn",
+        "description": "One POST /audit/events body."
+      },
+      "AuditEventIn": {
+        "properties": {
+          "client_seq": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Client Seq"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "signin",
+              "signout",
+              "page_view",
+              "district_switch",
+              "whatif_tick",
+              "whatif_settled",
+              "prediction_submitted",
+              "prediction_completed",
+              "prediction_failed"
+            ],
+            "title": "Event Type"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "geography_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geography Id"
+          },
+          "admin_unit_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin Unit Id"
+          },
+          "prediction_request_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prediction Request Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "client_seq",
+          "event_type",
+          "occurred_at"
+        ],
+        "title": "AuditEventIn",
+        "description": "One event in a client flush batch."
+      },
+      "AuditEventOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "flush_id": {
+            "type": "string",
+            "title": "Flush Id"
+          },
+          "client_seq": {
+            "type": "integer",
+            "title": "Client Seq"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "signin",
+              "signout",
+              "page_view",
+              "district_switch",
+              "whatif_tick",
+              "whatif_settled",
+              "prediction_submitted",
+              "prediction_completed",
+              "prediction_failed"
+            ],
+            "title": "Event Type"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Received At"
+          },
+          "geography_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geography Id"
+          },
+          "admin_unit_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin Unit Id"
+          },
+          "prediction_request_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prediction Request Id"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          },
+          "run_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditRunSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "session_id",
+          "flush_id",
+          "client_seq",
+          "event_type",
+          "occurred_at",
+          "received_at",
+          "payload"
+        ],
+        "title": "AuditEventOut"
+      },
+      "AuditListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEventOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "AuditListResponse"
+      },
+      "AuditRunSummary": {
+        "properties": {
+          "request_id": {
+            "type": "integer",
+            "title": "Request Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "planning_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planning Date"
+          },
+          "admin_unit_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin Unit Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "status"
+        ],
+        "title": "AuditRunSummary"
+      },
       "AuthErrorResponse": {
         "properties": {
           "error": {
@@ -1902,6 +2440,68 @@
           "admin"
         ],
         "title": "BootstrapSetupResponse"
+      },
+      "CatalogEntry": {
+        "properties": {
+          "climate_hazard": {
+            "type": "string",
+            "title": "Climate Hazard"
+          },
+          "climate_hazard_label": {
+            "type": "string",
+            "title": "Climate Hazard Label"
+          },
+          "health_domain": {
+            "type": "string",
+            "title": "Health Domain"
+          },
+          "health_domain_label": {
+            "type": "string",
+            "title": "Health Domain Label"
+          },
+          "outcome": {
+            "type": "string",
+            "title": "Outcome"
+          },
+          "outcome_label": {
+            "type": "string",
+            "title": "Outcome Label"
+          },
+          "release_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Release Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "climate_hazard",
+          "climate_hazard_label",
+          "health_domain",
+          "health_domain_label",
+          "outcome",
+          "outcome_label",
+          "release_ids"
+        ],
+        "title": "CatalogEntry"
+      },
+      "CatalogResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "CatalogResponse"
       },
       "ClimateMonthResponse": {
         "properties": {
@@ -4594,6 +5194,155 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WhatIfRequest": {
+        "properties": {
+          "geography_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Geography Id"
+          },
+          "temperature_c": {
+            "type": "number",
+            "maximum": 60.0,
+            "minimum": -30.0,
+            "title": "Temperature C"
+          }
+        },
+        "type": "object",
+        "required": [
+          "geography_id",
+          "temperature_c"
+        ],
+        "title": "WhatIfRequest"
+      },
+      "WhatIfResponse": {
+        "properties": {
+          "geography_id": {
+            "type": "string",
+            "title": "Geography Id"
+          },
+          "temperature_c": {
+            "type": "number",
+            "title": "Temperature C"
+          },
+          "area": {
+            "type": "string",
+            "title": "Area"
+          },
+          "geography_level": {
+            "type": "string",
+            "title": "Geography Level"
+          },
+          "pregnancy_window": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3
+            ],
+            "title": "Pregnancy Window"
+          },
+          "tmax_lag": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Tmax Lag"
+          },
+          "reference_temperature_c": {
+            "type": "number",
+            "title": "Reference Temperature C"
+          },
+          "odds_ratio": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Odds Ratio"
+          },
+          "ci95_low": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Ci95 Low"
+          },
+          "ci95_high": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Ci95 High"
+          },
+          "attributable_fraction_percent": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Attributable Fraction Percent"
+          },
+          "on_training_support": {
+            "type": "boolean",
+            "title": "On Training Support"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          },
+          "n_training": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N Training"
+          },
+          "modelled_temperature_range_c": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modelled Temperature Range C"
+          },
+          "model_version": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Model Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "geography_id",
+          "temperature_c",
+          "area",
+          "geography_level",
+          "pregnancy_window",
+          "tmax_lag",
+          "reference_temperature_c",
+          "odds_ratio",
+          "ci95_low",
+          "ci95_high",
+          "attributable_fraction_percent",
+          "on_training_support",
+          "model_version"
+        ],
+        "title": "WhatIfResponse",
+        "description": "Mirrors the R service /predict response so the dashboard has the same\nshape as the reference `pipelines/models/lbw/web/index.html` demo. Fields\nthe UI does not render today are still returned so the visuals can pull\nthem in without another round-trip."
       },
       "WorkspaceResponse": {
         "properties": {
