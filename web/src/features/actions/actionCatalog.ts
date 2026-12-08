@@ -23,8 +23,7 @@ export const costDots: Partial<Record<CostLevel, number>> = {
   High: 3,
 };
 
-// An emoji per action type for the list cards, as on the design, until
-// the action repository carries its own images.
+// An emoji per action type for list cards whose action has no thumbnail.
 const typeEmojis: [prefix: string, emoji: string][] = [
   ["Infrastructure", "🏗️"],
   ["Supplies", "🩹"],

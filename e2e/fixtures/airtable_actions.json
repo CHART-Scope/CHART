@@ -22,8 +22,20 @@
         "India - Responsible stakeholders": ["ASHA"],
         "Cost level": "Low",
         "Rationale": "Heat in pregnancy raises the risk of low birth weight.",
+        "Trigger alert level": "Orange",
+        "Trigger threshold": 37.5,
+        "Trigger threshold unit": "°C",
+        "Trigger lead time (days)": 3,
         "References": "WHO heat guide: https://www.who.int/e2e-heat\nA citation without a link",
-        "Image": [
+        "Thumbnail Icon": [
+          {
+            "id": "attE2EThumb00001",
+            "url": "{stub}/attachments/attE2EThumb00001",
+            "filename": "counselling-icon.png",
+            "type": "image/png"
+          }
+        ],
+        "Image Attachments": [
           {
             "id": "attE2EImage00001",
             "url": "{stub}/attachments/attE2EImage00001",
@@ -59,7 +71,15 @@
         "Health outcome": ["Low birth weight"],
         "Timing": ["Before season"],
         "Cost level": "Low",
-        "Status": "Draft"
+        "Status": "Draft",
+        "Thumbnail Icon": [
+          {
+            "id": "attE2EDraftThumb1",
+            "url": "{stub}/attachments/attE2EDraftThumb1",
+            "filename": "draft-icon.png",
+            "type": "image/png"
+          }
+        ]
       }
     },
     {

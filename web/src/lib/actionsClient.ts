@@ -9,6 +9,7 @@ import type { PlanTiming } from "@/lib/savedPlansClient";
 
 export type CostLevel = "No additional cost" | "Low" | "Medium" | "High" | "Variable";
 export type Reference = { citation: string; url: string | null };
+export type ActionImage = { url: string; filename: string };
 
 export type Action = {
   id: string;
@@ -29,9 +30,14 @@ export type Action = {
   expected_outcomes: string;
   decision_trigger: string;
   trigger_sources: string[];
+  trigger_alert_level: string | null;
+  trigger_threshold: number | null;
+  trigger_threshold_unit: string | null;
+  trigger_lead_days: number | null;
   references: Reference[];
   case_studies: Reference[];
-  images: { url: string; filename: string }[];
+  thumbnail: ActionImage | null;
+  images: ActionImage[];
 };
 
 export type ActionList = {

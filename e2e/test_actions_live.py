@@ -87,11 +87,23 @@ def test_publisher_keeps_only_published_allowed_content():
     ]
     assert counsel["by_country"]["KE"]["stakeholders"] == ["CHP", "CHA"]
     assert counsel["by_country"]["IN"] == {"stakeholders": ["ASHA"]}
-    # The image is copied (Airtable links expire) and the feed points at the copy.
+    assert counsel["trigger_alert_level"] == "Orange"
+    assert counsel["trigger_threshold"] == 37.5
+    assert counsel["trigger_threshold_unit"] == "°C"
+    assert counsel["trigger_lead_days"] == 3
+    # The thumbnail and images are copied (Airtable links expire) and the feed
+    # points at the copies; a Draft's thumbnail is never copied.
+    assert counsel["thumbnail"]["filename"] == "counselling-icon.png"
+    assert counsel["thumbnail"]["url"].endswith("/v1/images/attE2EThumb00001.png")
     (image,) = counsel["images"]
     assert image["filename"] == "counselling.png"
     assert image["url"].endswith("/v1/images/attE2EImage00001.png")
-    assert (FEED_DIR / "images/attE2EImage00001.png").read_bytes()[:4] == b"\x89PNG"
+    assert sorted(path.name for path in (FEED_DIR / "images").iterdir()) == [
+        "attE2EImage00001.png",
+        "attE2EThumb00001.png",
+    ]
+    assert (FEED_DIR / "images/attE2EThumb00001.png").read_bytes()[:4] == b"\x89PNG"
+    assert actions["Cool shelters in markets"]["thumbnail"] is None
 
 
 def test_publisher_refuses_an_empty_feed_and_a_bad_token(tmp_path, stub_state):
@@ -123,7 +135,14 @@ def test_api_serves_a_country_its_own_actions_in_its_wording(client):
     counsel = actions["Counsel pregnant women on heat"]
     assert counsel["stakeholders"] == ["CHP", "CHA"]
     assert counsel["departments"] == ["Ministry of Health; county health departments"]
-    assert counsel["description"].startswith("Community health promoters")
+    # Kenya's text follows the generic text; its lists replace the generic ones.
+    assert counsel["description"] == (
+        "Counsel during routine visits.\n\nCore messages:\n1. Drink water often"
+        "\n2. Rest in the shade\n\n"
+        "Community health promoters counsel during household visits."
+    )
+    assert counsel["thumbnail"]["filename"] == "counselling-icon.png"
+    assert counsel["trigger_lead_days"] == 3
     assert "countries" not in counsel and "by_country" not in counsel
     assert not any(value in response.text for value in PRIVATE)
 
@@ -141,6 +160,7 @@ def test_api_serves_a_country_its_own_actions_in_its_wording(client):
     assert everywhere["country"] is None and len(everywhere["items"]) == 6
     generic = by_title(everywhere["items"])["Counsel pregnant women on heat"]
     assert generic["stakeholders"] == ["Community health worker"]
+    assert "Community health promoters" not in generic["description"]
 
     unknown = client.get("/actions", params={"geography": "geo-nowhere"})
     assert unknown.status_code == 404
