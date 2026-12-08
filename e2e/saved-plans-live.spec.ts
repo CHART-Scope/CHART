@@ -70,7 +70,22 @@ test("a planner saves a dashboard view, opens its actions and removes it", async
   await expect(repository).not.toContainText("Act on IMD heat alerts");
   await expect(page.locator("body")).not.toContainText("Unreviewed draft action");
   const first = "Counsel pregnant women on heat";
-  await repository.getByRole("button").filter({ hasText: first }).click();
+  const card = repository.getByRole("button").filter({ hasText: first });
+  // The card shows the action's published thumbnail in the 92 × 70 slot;
+  // an action without one keeps its action-type emoji.
+  const thumbnail = card.locator("img");
+  await expect(thumbnail).toHaveAttribute(
+    "src",
+    /\/v1\/images\/attE2EThumb00001\.png$/,
+  );
+  expect(await thumbnail.boundingBox()).toMatchObject({ width: 92, height: 70 });
+  await expect(
+    repository
+      .getByRole("button")
+      .filter({ hasText: "Cool shelters in markets" })
+      .locator("img"),
+  ).toHaveCount(0);
+  await card.click();
   await expect(page).toHaveURL(/action=/);
   const detail = page.getByRole("dialog", { name: first });
   await expect(detail).toBeVisible();

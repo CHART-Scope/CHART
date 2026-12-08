@@ -38,6 +38,12 @@
   border-radius: var(--radius-md);
   background: #efeef4;
   font-size: var(--fs-emoji);
+  overflow: hidden;
+}
+.thumbImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .body {
   display: flex;

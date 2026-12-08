@@ -88,9 +88,9 @@ The public feed:
   - Rows in **Generic actions** apply everywhere.
   - Rows in **India-only actions** and **Kenya-only actions** apply only
     there.
-  - On a generic row, the **India - …** and **Kenya - …** columns replace the
-    generic description, rationale, cost reasoning, departments and
-    stakeholders for places in that country.
+  - On a generic row, the **India - …** and **Kenya - …** description,
+    rationale and cost reasoning follow the generic text for places in that
+    country; their departments and stakeholders replace the generic ones.
 - **Writing text:** use plain text.
   - A blank line starts a new paragraph.
   - Lines starting with `•`, `-` or `1.` become a list.
@@ -98,8 +98,17 @@ The public feed:
     `Citation: https://…`.
 - **Timing:** **Year-round** counts for before, during and after the heat
   season.
-- **Images:** attach them to **Image**. They are copied to S3, because
-  Airtable's own links expire after a few hours.
+- **Images:** attach the action's cover picture to **Thumbnail Icon** (the
+  first one is used; the list card shows it, and the action-type emoji when
+  there is none) and supporting pictures to **Image Attachments**. Only image
+  files are published. They are copied to S3, because Airtable's own links
+  expire after a few hours.
+- **Triggers:** **Trigger alert level**, **Trigger threshold**, **Trigger
+  threshold unit** and **Trigger lead time (days)** are published as they
+  are, next to the free-text **CHART decision trigger**.
+- **Unfiled images from old repositories:** a holding table for pictures from
+  earlier versions; it is never published. Move a picture onto an action to
+  publish it.
 - **Never published:** **Contact email**, **Submitted by**, **Organisation**,
   **Note to reviewers** and **Other stakeholders (free text)**. They stay in
   Airtable.
@@ -187,8 +196,13 @@ containing any field not listed below fails validation and is not served.
       "expected_outcomes": "One outcome per line",
       "decision_trigger": "…",
       "trigger_sources": ["Met service heat alert"],
+      "trigger_alert_level": "Orange",
+      "trigger_threshold": 37.5,
+      "trigger_threshold_unit": "°C",
+      "trigger_lead_days": 3,
       "references": [{"citation": "WHO India, Beat the heat", "url": "https://…"}],
       "case_studies": [],
+      "thumbnail": {"url": "https://…/images/att456.png", "filename": "icon.png"},
       "images": [{"url": "https://…/images/att123.png", "filename": "kit.png"}],
       "by_country": {
         "KE": {"stakeholders": ["CHP", "CHA"], "departments": ["Ministry of Health; county health departments"]}
@@ -202,8 +216,11 @@ containing any field not listed below fails validation and is not served.
 - `seasons`: `before`, `during` and/or `after` the heat season.
 - `cost_level`: one of `No additional cost`, `Low`, `Medium`, `High`,
   `Variable`, or `null` when not yet assessed.
-- `by_country`: may set `description`, `rationale`, `cost_reasoning`,
-  `departments` and `stakeholders`.
+- `thumbnail`: the cover picture, or `null`; `images`: supporting pictures.
+- `trigger_*`: each may be `null` when not filled in.
+- `by_country`: may set `description`, `rationale` and `cost_reasoning`
+  (shown after the generic text) and `departments` and `stakeholders`
+  (shown instead of the generic lists).
 - **Self-hosting:** to run CHART with your own actions, produce a file in
   this format (from any tool) and set `CHART_ACTIONS_URL`. To reuse the
   publisher with your own Airtable base, copy the base's structure and set

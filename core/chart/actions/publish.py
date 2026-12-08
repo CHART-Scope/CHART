@@ -2,8 +2,9 @@
 
 Reads the three action tables, keeps rows whose Status is Published, copies
 only the allowed fields (never contact details or reviewer notes), copies
-images (Airtable's links expire within hours), validates the result against
-the feed schema and writes ``actions.json`` plus ``images/`` to ``--out``.
+the thumbnail and images (Airtable's links expire within hours), validates
+the result against the feed schema and writes ``actions.json`` plus
+``images/`` to ``--out``.
 With ``--upload`` it then copies them to S3 unless the actions equal the
 live feed's: images first, a dated archive copy, and ``actions.json`` last,
 so the live file only ever points at uploaded images.
@@ -64,6 +65,13 @@ COUNTRY_FIELDS = {
     "departments": "Responsible department",
     "stakeholders": "Responsible stakeholders",
 }
+# Structured trigger columns, copied as they are (numbers stay numbers).
+TRIGGER_FIELDS = {
+    "trigger_alert_level": "Trigger alert level",
+    "trigger_threshold": "Trigger threshold",
+    "trigger_threshold_unit": "Trigger threshold unit",
+    "trigger_lead_days": "Trigger lead time (days)",
+}
 TIMING = {
     "Before season": ["before"],
     "During season": ["during"],
@@ -102,7 +110,9 @@ def _action(record_id: str, fields: dict, countries: list[str]) -> dict:
     action["cost_level"] = fields.get("Cost level")
     action["references"] = parse_references(fields.get("References"))
     action["case_studies"] = parse_references(fields.get("Case studies"))
-    action["images"] = fields.get("Image") or []
+    action.update({key: fields.get(name) for key, name in TRIGGER_FIELDS.items()})
+    action["thumbnail"] = (fields.get("Thumbnail Icon") or [None])[0]
+    action["images"] = fields.get("Image Attachments") or []
     action["by_country"] = {}
     for prefix, code in COUNTRY_PREFIXES.items():
         local = {
@@ -136,26 +146,30 @@ def parse_references(text: str | None) -> list[dict]:
 
 
 def copy_images(feed: dict, out: Path, public_url: str) -> None:
-    """Download each Airtable attachment and point the feed at its public copy."""
+    """Download each Airtable image and point the feed at its public copy."""
 
     for action in feed["actions"]:
-        copies = []
-        for attachment in action["images"]:
-            kind = attachment.get("type") or ""
-            if not kind.startswith("image/"):
-                continue
-            name = attachment["id"] + (mimetypes.guess_extension(kind) or "")
-            target = out / "images" / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with urllib.request.urlopen(attachment["url"], timeout=60) as response:
-                target.write_bytes(response.read())
-            copies.append(
-                {
-                    "url": f"{public_url}/images/{name}",
-                    "filename": attachment.get("filename") or name,
-                }
-            )
-        action["images"] = copies
+        thumbnail = action["thumbnail"]
+        action["thumbnail"] = thumbnail and _copy_image(thumbnail, out, public_url)
+        copies = [_copy_image(image, out, public_url) for image in action["images"]]
+        action["images"] = [copy for copy in copies if copy]
+
+
+def _copy_image(attachment: dict, out: Path, public_url: str) -> dict | None:
+    """The public copy of one attachment, or None when it is not an image."""
+
+    kind = attachment.get("type") or ""
+    if not kind.startswith("image/"):
+        return None
+    name = attachment["id"] + (mimetypes.guess_extension(kind) or "")
+    target = out / "images" / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with urllib.request.urlopen(attachment["url"], timeout=60) as response:
+        target.write_bytes(response.read())
+    return {
+        "url": f"{public_url}/images/{name}",
+        "filename": attachment.get("filename") or name,
+    }
 
 
 def fetch_records(api_url: str, base_id: str, token: str) -> dict[str, list[dict]]:
