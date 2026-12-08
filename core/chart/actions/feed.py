@@ -75,14 +75,17 @@ def list_actions(country: str | None) -> ActionList:
 
 
 def resolve(action: FeedAction, country: str | None) -> ActionContent:
-    """The action as read in ``country``: its own wording where it has some."""
+    """The action as read in ``country``: the generic text followed by the
+    country's own, and the country's own lists where it has some."""
 
     content = action.model_dump(exclude={"countries", "by_country"})
     local = action.by_country.get(country or "")
-    if local is not None:
-        content.update(
-            {field: value for field, value in local.model_dump().items() if value}
-        )
+    for field, value in (local.model_dump() if local else {}).items():
+        if not value:
+            continue
+        if isinstance(value, str) and content[field]:
+            value = f"{content[field]}\n\n{value}"
+        content[field] = value
     return ActionContent.model_validate(content)
 
 

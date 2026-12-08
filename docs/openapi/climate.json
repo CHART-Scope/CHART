@@ -5872,6 +5872,50 @@
             "title": "Trigger Sources",
             "default": []
           },
+          "trigger_alert_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger Alert Level"
+          },
+          "trigger_threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger Threshold"
+          },
+          "trigger_threshold_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger Threshold Unit"
+          },
+          "trigger_lead_days": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger Lead Days"
+          },
           "references": {
             "items": {
               "$ref": "#/components/schemas/Reference"
@@ -5887,6 +5931,16 @@
             "type": "array",
             "title": "Case Studies",
             "default": []
+          },
+          "thumbnail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Image"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "images": {
             "items": {
