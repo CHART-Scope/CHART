@@ -101,6 +101,16 @@ test("a planner saves a dashboard view, opens its actions and removes it", async
   const overview = detail.getByRole("region", { name: "Overview" });
   const cover = overview.locator("img").first();
   await expect(cover).toHaveAttribute("src", /\/v1\/images\/attE2EThumb00001\.png$/);
+  const coverBox = await cover.boundingBox();
+  expect(coverBox!.width / coverBox!.height).toBeCloseTo(4 / 3, 1);
+  for (const fact of ["Orange", "37.5 °C", "3 days", "Met service heat alert"]) {
+    await expect(overview).toContainText(fact);
+  }
+  await expect(
+    detail.getByRole("region", { name: "Evidence" }).getByRole("link", {
+      name: "counselling.png",
+    }),
+  ).toHaveAttribute("href", /\/v1\/images\/attE2EImage00001\.png$/);
   await expect(detail.getByRole("link", { name: /WHO heat guide/ })).toHaveAttribute(
     "href",
     "https://www.who.int/e2e-heat",
