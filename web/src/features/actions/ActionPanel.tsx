@@ -178,6 +178,14 @@ export function ActionPanel({
 
             <div ref={bodyRef} className={styles.body} onScroll={followScroll}>
               <section data-section="overview" aria-label="Overview">
+                {action.thumbnail ? (
+                  <img
+                    className={styles.cover}
+                    src={action.thumbnail.url}
+                    alt=""
+                    decoding="async"
+                  />
+                ) : null}
                 {action.summary ? <p>{action.summary}</p> : null}
                 <dl className={styles.metaGrid}>
                   <Meta label="Responsible department" values={action.departments} />
@@ -214,15 +222,7 @@ export function ActionPanel({
                     </span>
                   ))}
                 </div>
-                {action.decision_trigger ? (
-                  <>
-                    <h3 className={styles.label}>When to act</h3>
-                    <RichText
-                      text={action.decision_trigger}
-                      listClassName={styles.list}
-                    />
-                  </>
-                ) : null}
+                <WhenToAct action={action} />
               </section>
 
               <section data-section="steps" aria-label="Steps">
@@ -267,12 +267,87 @@ export function ActionPanel({
                     <References items={action.case_studies} />
                   </>
                 ) : null}
+                {action.images.length > 0 ? (
+                  <>
+                    <h3 className={styles.label}>Supporting images</h3>
+                    <ul className={styles.gallery}>
+                      {action.images.map((image) => (
+                        <li key={image.url}>
+                          <a href={image.url} target="_blank" rel="noopener noreferrer">
+                            <img
+                              src={image.url}
+                              alt={image.filename}
+                              loading="lazy"
+                              decoding="async"
+                            />
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
               </section>
             </div>
           </>
         ) : null}
       </aside>
     </div>
+  );
+}
+
+/** The decision trigger: its text, then the structured threshold and sources. */
+function WhenToAct({ action }: { action: Action }) {
+  const threshold =
+    action.trigger_threshold === null
+      ? null
+      : [action.trigger_threshold, action.trigger_threshold_unit]
+          .filter((part) => part !== null && part !== "")
+          .join(" ");
+  const facts = [
+    ["Alert level", action.trigger_alert_level],
+    ["Threshold", threshold],
+    [
+      "Lead time",
+      action.trigger_lead_days === null
+        ? null
+        : `${action.trigger_lead_days} day${action.trigger_lead_days === 1 ? "" : "s"}`,
+    ],
+  ].filter((fact): fact is [string, string] => Boolean(fact[1]));
+  if (
+    !action.decision_trigger &&
+    facts.length === 0 &&
+    action.trigger_sources.length === 0
+  )
+    return null;
+  return (
+    <>
+      <h3 className={styles.label}>When to act</h3>
+      {action.decision_trigger ? (
+        <RichText text={action.decision_trigger} listClassName={styles.list} />
+      ) : null}
+      {facts.length > 0 ? (
+        <dl className={styles.triggerFacts}>
+          {facts.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {action.trigger_sources.length > 0 ? (
+        <>
+          <h4 className={styles.label}>Trigger sources</h4>
+          <div className={styles.pillRow}>
+            {action.trigger_sources.map((source) => (
+              <span key={source} className={styles.pill}>
+                {source}
+              </span>
+            ))}
+          </div>
+        </>
+      ) : null}
+    </>
   );
 }
 
