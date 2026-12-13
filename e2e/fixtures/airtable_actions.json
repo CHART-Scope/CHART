@@ -22,6 +22,8 @@
         "India - Responsible stakeholders": ["ASHA"],
         "Cost level": "Low",
         "Rationale": "Heat in pregnancy raises the risk of low birth weight.",
+        "CHART decision trigger": "Start counselling when the heat outlook rises.",
+        "Trigger source": ["Met service heat alert"],
         "Trigger alert level": "Orange",
         "Trigger threshold": 37.5,
         "Trigger threshold unit": "°C",

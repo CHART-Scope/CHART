@@ -214,6 +214,56 @@
 .costDots span[data-filled] {
   background: var(--color-maroon);
 }
+.cover {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--color-grey-light);
+}
+.triggerFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0 0 var(--space-3);
+}
+.triggerFacts dt {
+  font-size: var(--fs-body-sm);
+  color: var(--color-text-muted);
+}
+.triggerFacts dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: var(--fs-body);
+  color: var(--color-charcoal);
+}
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gallery a {
+  display: block;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.gallery a:focus-visible {
+  outline: 2px solid var(--color-nexus);
+  outline-offset: 2px;
+}
+.gallery img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--color-grey-light);
+}
 .body .supporting {
   font-size: var(--fs-body-sm);
   color: var(--color-text-muted);
