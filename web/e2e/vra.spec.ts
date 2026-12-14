@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { filledTemplate, installVra } from "./support/vra";
+import { filledTemplate, frames, installVra } from "./support/vra";
 
 // The vulnerability assessment in the browser: the real Next build against the
 // in-memory VRA service (support/vra.ts), which validates uploads and scores
@@ -40,15 +40,12 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   page,
 }) => {
   const api = await installVra(page, { ...planner, assessed: ["mp"] });
-  // Vulnerability is out of the sidebar for now; its URL still opens the
-  // planning area's state, not India.
+  // Vulnerability is in the sidebar and opens the planning area's state, not India.
   await page.goto("/learning");
-  await expect(
-    page
-      .getByRole("navigation", { name: "Main" })
-      .getByRole("link", { name: "Vulnerability" }),
-  ).toHaveCount(0);
-  await page.goto("/vulnerability");
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Vulnerability" })
+    .click();
   await page.waitForURL(new RegExp(`/vulnerability/${MP}$`));
 
   await expect(
@@ -65,7 +62,7 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   const about = page.getByRole("definition");
   await expect(about).toContainText([
     "22 Oct 2026",
-    "vra-v1, equal weights",
+    "CEEW · Equal weights",
     "10 divisions",
   ]);
   // The place picker is the dashboard's, without the model pickers.
@@ -78,7 +75,14 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   const shapes = page.locator("svg path[data-interactive]");
   await expect(shapes).toHaveCount(10);
   const legend = page.getByRole("group", { name: "Class: highlight a class" });
-  for (const label of ["Low", "Moderate", "High", "Very high", "Unavailable"])
+  for (const label of [
+    "Very low",
+    "Low",
+    "Moderate",
+    "High",
+    "Very high",
+    "Unavailable",
+  ])
     await expect(
       legend.getByRole("button", { name: label, exact: true }),
     ).toBeVisible();
@@ -93,6 +97,51 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   await expect(rows.first().getByRole("button")).toHaveAccessibleName(/^1\. /);
   await expect(rows.last()).toContainText("Shahdol Division");
   await expect(rows.last()).toContainText("Not scored");
+  // "Where is resilience need greatest?": 0–100 scores, legend from the run's
+  // class breaks, a search, and the top score pill in the very-high colour.
+  const rankCard = page.getByRole("region", {
+    name: "Where is resilience need greatest?",
+  });
+  await expect(rankCard).toContainText("composite risk score");
+  await expect(
+    rankCard.getByRole("list", { name: "Score classes" }).getByRole("listitem"),
+  ).toHaveText([
+    /^Very high ≥\d+$/,
+    /^High \d+(–\d+)?$/,
+    /^Moderate \d+(–\d+)?$/,
+    /^Low \d+(–\d+)?$/,
+    /^Very low ≤\d+$/,
+  ]);
+  await expect(rows.first().getByRole("button")).toHaveAccessibleName(
+    /, score \d+; Hazard \d+/,
+  );
+  const pill = rows.first().getByText(/^\d+$/).last();
+  await expect(pill).toHaveCSS("height", "28px");
+  await expect(pill).toHaveCSS("font-family", /Fira Sans/);
+  await expect(pill).toHaveCSS("background-color", "rgb(85, 17, 31)");
+  // Five quantile classes: the lowest-ranked scored division is "Very low",
+  // its pill in the --color-seq-0 token with dark text in Fira Sans.
+  const lowest = rows.nth(8);
+  await expect(lowest.getByRole("button")).toHaveAccessibleName(
+    /^9\. [^,]+, Very low, /,
+  );
+  const lowPill = lowest.getByText(/^\d+$/).last();
+  const seq0 = await page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.background = "var(--color-seq-0)";
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return colour;
+  });
+  expect(seq0).not.toBe("rgba(0, 0, 0, 0)");
+  await expect(lowPill).toHaveCSS("background-color", seq0);
+  await expect(lowPill).toHaveCSS("color", "rgb(43, 45, 49)");
+  await expect(lowPill).toHaveCSS("font-family", /Fira Sans/);
+  await expect(
+    rankCard.getByRole("list", { name: "Score classes" }).getByRole("listitem").last(),
+  ).toContainText("Very low");
+  await expect(rankCard).toContainText("All 10 divisions · scroll to see more");
   await page.screenshot({ path: `${evidence}/page-desktop.png`, fullPage: true });
 
   // Open the top-ranked division from the list.
@@ -104,6 +153,20 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   await top.click();
   await page.waitForURL(/\?area=geo-in-madhya-pradesh-division-/);
   await expect(top).toHaveAttribute("aria-pressed", "true");
+  // The row opens in place with its four components on 0–100, capacity in green.
+  for (const label of ["Hazard", "Exposure", "Sensitivity", "Adaptive capacity"])
+    await expect(
+      rows.first().getByRole("img", { name: new RegExp(`^${label} \\d+$`) }),
+    ).toBeVisible();
+  await expect(
+    rows
+      .first()
+      .getByRole("img", { name: /^Adaptive capacity/ })
+      .locator("span"),
+  ).toHaveCSS("background-color", "rgb(62, 174, 80)");
+  await expect(rows.first()).toContainText(
+    "Scores 0–100. Higher adaptive capacity lowers the risk.",
+  );
   const panel = detail(page);
   await expect(panel.getByRole("heading", { level: 2, name: topName })).toBeVisible();
   await expect(panel).toContainText(/Rank 1 of 9/);
@@ -115,7 +178,43 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
     "Vulnerability",
   ])
     await expect(panel.getByRole("meter", { name: label, exact: true })).toBeVisible();
-  await expect(panel).toContainText("higher always means more risk");
+  await expect(panel).toContainText("a longer bar always means more risk");
+  await expect(panel).toContainText("Method: CEEW.");
+  // What is known so far: one dot per indicator, grey while it has no data.
+  const hazardRow = panel
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("meter", { name: "Hazard", exact: true }) });
+  await expect(hazardRow).toContainText(/\d+ of \d+ indicators have data so far/);
+  await expect(hazardRow.locator("[data-known]").first()).toHaveCSS(
+    "background-color",
+    "rgb(43, 45, 49)",
+  );
+  // The maths behind each score, on hover or keyboard focus of its label.
+  const hazardMath = hazardRow.getByRole("tooltip");
+  await expect(hazardMath).toBeHidden();
+  await hazardRow.getByRole("button", { name: "Hazard", exact: true }).hover();
+  await expect(hazardMath).toBeVisible();
+  await expect(hazardMath).toContainText(
+    /^Hazard \d\.\d{2} = the sum of \d+ indicator scores \(.+\), scaled 0–1 across the compared areas/,
+  );
+  await expect(hazardMath).toContainText("has no data yet and adds nothing to the sum");
+  const riskRow = panel
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("meter", { name: "Risk", exact: true }) });
+  await riskRow.getByRole("button", { name: "Risk", exact: true }).focus();
+  await expect(riskRow.getByRole("tooltip")).toContainText(
+    /^\(Hazard \d\.\d{2} \+ 0\.001\) × \(Exposure \d\.\d{2} \+ 0\.001\) × \d+\.\d+ = \d+\.\d{3}\./,
+  );
+  const vulnerabilityRow = panel
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("meter", { name: "Vulnerability", exact: true }) });
+  await vulnerabilityRow
+    .getByRole("button", { name: "Vulnerability", exact: true })
+    .focus();
+  await expect(vulnerabilityRow.getByRole("tooltip")).toContainText(
+    /^\(Sensitivity \d\.\d{2} \+ 0\.001\) ÷ \(adaptive capacity \d\.\d{2} \+ 0\.01\) = \d+\.\d+\./,
+  );
+  await page.screenshot({ path: `${evidence}/drilldown-math.png` });
 
   // Indicators: raw value with unit, vintage, score, provenance and badges.
   const table = panel.getByRole("table", { name: `Indicators for ${topName}` });
@@ -126,32 +225,35 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
     "Relative score",
     "Contribution",
   ]);
-  // Grouped by component, adaptive capacity named as its lack.
+  // Grouped by component; adaptive-capacity scores measure capacity.
   // Each group names its component and how many of its indicators have data.
   await expect(table.locator("tbody > tr:first-child > th")).toHaveText([
     /^Hazard\d+ of \d+ with data$/,
     /^Exposure\d+ of \d+ with data$/,
     /^Sensitivity\d+ of \d+ with data$/,
-    /^Lack of adaptive capacity\d+ of \d+ with data$/,
+    /^Adaptive capacity\d+ of \d+ with data · scores measure capacity$/,
   ]);
-  const heat = table.getByRole("row", { name: "Heatwave days, last 12 months" });
-  await expect(heat).toContainText(/\d+(\.\d)? days/);
-  await expect(heat).toContainText("Computed");
-  await expect(heat).toContainText("2025-10/2026-09");
+  const heat = table.getByRole("row", {
+    name: "Change in extreme hot days, 2015–2024 vs 1982–2011",
+  });
+  await expect(heat).toContainText(/-?\d+(\.\d)? days\/yr/);
+  await expect(heat).toContainText("Uploaded");
+  await expect(heat).toContainText("2015-2024");
   const density = table.getByRole("row", { name: "Population density" });
   await expect(density).toContainText("persons/km²");
   await expect(
     density.getByRole("link", { name: "Census of India 2011" }),
   ).toHaveAttribute("href", "https://example.org/test-source.csv");
-  // The same value everywhere cannot rank anyone: excluded, and said so.
+  // The same value everywhere scores 1 for every area, as in CEEW's workbook.
   const plan = table.getByRole("row", { name: "Heat action plan in place" });
-  await expect(plan).toContainText("Excluded: no spread");
+  await expect(plan).toContainText("1.00");
+  await expect(plan).not.toContainText("Excluded");
   await expect(plan).toContainText("Entered by hand");
   await expect(plan).toContainText("State level");
-  // Provenance detail (months, variable) is not a caveat, so not a badge.
-  await expect(heat).not.toContainText("Months");
   // Indicators without data are hidden until asked for.
-  const utci = table.getByRole("row", { name: "UTCI heat stress days" });
+  const utci = table.getByRole("row", {
+    name: "Mean daily maximum heat index on heat-stress days",
+  });
   await expect(utci).toHaveCount(0);
   await panel
     .getByRole("button", { name: /^Show \d+ indicators without data$/ })
@@ -162,6 +264,36 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
     table.getByRole("row", { name: "Women with 10+ years of schooling" }),
   ).toContainText("Lower is worse");
   await page.screenshot({ path: `${evidence}/drilldown-desktop.png`, fullPage: true });
+
+  // Every indicator explains itself: its name opens "About this data" with
+  // the definition, this area's value, how it counts, and its source.
+  await density
+    .getByRole("button", { name: "About this data: Population density" })
+    .click();
+  const explainer = page.getByTestId("indicator-explainer");
+  await expect(page.getByRole("dialog")).toContainText("About this data · Exposure");
+  await expect(explainer).toContainText("What it measures");
+  await expect(explainer).toContainText("Population density (test catalogue)");
+  await expect(explainer).toContainText("How it counts in the score");
+  await expect(explainer).toContainText("Higher is worse");
+  await expect(
+    explainer.getByRole("link", { name: "Census of India 2011" }),
+  ).toHaveAttribute("href", "https://example.org/test-source.csv");
+  await expect(explainer.getByText("Higher is worse")).toHaveCSS("height", "28px");
+  await page.screenshot({ path: `${evidence}/explainer-desktop.png` });
+  await page.keyboard.press("Escape");
+  await expect(explainer).toHaveCount(0);
+  // A missing value says it is missing, why it is not scored, and what fills it.
+  await utci
+    .getByRole("button", {
+      name: "About this data: Mean daily maximum heat index on heat-stress days",
+    })
+    .click();
+  await expect(page.getByTestId("indicator-explainer")).toContainText("No value yet");
+  await expect(page.getByTestId("indicator-explainer")).toContainText(
+    "left out of the score rather than counted as zero",
+  );
+  await page.keyboard.press("Escape");
 
   // The map opens another division; the panel follows.
   await page.getByRole("button", { name: /^Rewa Division: / }).click();
@@ -175,11 +307,27 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
 
   // The unscored division opens too, and says why.
   await rows.last().getByRole("button").click();
-  await expect(panel).toContainText("Insufficient data: too few indicators have data");
+  await expect(panel).toContainText(
+    "Insufficient data: a component has no indicator data for this area",
+  );
 
   await panel.getByRole("button", { name: "Close" }).click();
   await page.waitForURL(new RegExp(`/vulnerability/${MP}$`));
   await expect(page.getByText("Area detail", { exact: true })).toHaveCount(0);
+
+  // Search narrows the list, and says when nothing matches.
+  const search = page.getByRole("searchbox", { name: "Search divisions" });
+  await expect(search).toHaveAttribute("placeholder", "Search 10 divisions");
+  await search.fill("rew");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Rewa Division");
+  await search.fill("zzz");
+  await expect(rows.first()).toHaveText("No divisions match “zzz”.");
+  await search.fill("");
+  await expect(rows).toHaveCount(10);
+
+  // Without a published heat-health model the page shows vulnerability alone.
+  await expect(page.getByRole("tablist", { name: "Map view" })).toHaveCount(0);
 
   // A planner is offered nothing administrative.
   await expect(page.getByRole("link", { name: /Settings → VRA/ })).toHaveCount(0);
@@ -188,6 +336,197 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   );
   // (The Learning hub we started from reads its own catalogue, not faked here.)
   expect(api.unhandled.filter((r) => !r.includes("/learning/"))).toEqual([]);
+});
+
+test("vulnerability connects to the heat-health model: impact, priority and the area's estimate", async ({
+  page,
+}) => {
+  const api = await installVra(page, { ...planner, assessed: ["mp"] });
+  const divisions = frames.madhyaPradesh.areas;
+  // The model's attributable share of low birth weight, one value per division.
+  const share = new Map(
+    divisions.map((area, index) => [area.geography_id, 2 + index * 0.7]),
+  );
+  api.on(/^\/api\/chart\/heat-outlook\/[^/]+\/map$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        geography_id: frames.madhyaPradesh.id,
+        outcome: "lbw",
+        month: null,
+        metric: "attributable_fraction",
+        unit: "percent",
+        bounds: frames.madhyaPradesh.bounds,
+        simplify_tolerance_degrees: 0.01,
+        areas: divisions.map((area) => ({
+          ...area,
+          value_percent: share.get(area.geography_id),
+          missing_reason: null,
+          odds_ratio: 1.1,
+          on_training_support: true,
+        })),
+      }),
+    }),
+  );
+  await page.goto(`/vulnerability/${MP}`);
+  const tabs = page.getByRole("tablist", { name: "Map view" });
+  await expect(tabs.getByRole("tab")).toHaveText([
+    "Vulnerability",
+    "Health impact",
+    "Priority",
+  ]);
+  await expect(tabs.getByRole("tab", { name: "Vulnerability" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+
+  // Health impact: the model's own map, in its percent bands.
+  await tabs.getByRole("tab", { name: "Health impact" }).click();
+  await expect(
+    page.getByText(/Share of low birth weight attributable to heat/),
+  ).toBeVisible();
+  await expect(page.locator("svg path[data-interactive]")).toHaveCount(10);
+  await expect(page.getByRole("button", { name: /^Bhopal Division: / })).toBeVisible();
+  await page.screenshot({ path: `${evidence}/impact-desktop.png`, fullPage: true });
+
+  // Priority: vulnerability and impact together, each split at the median.
+  await tabs.getByRole("tab", { name: "Priority" }).click();
+  const legend = page.getByRole("group", { name: "Priority: highlight a class" });
+  for (const label of [
+    "Act first",
+    "Watch health impact",
+    "Build resilience",
+    "Lower on both",
+  ])
+    await expect(
+      legend.getByRole("button", { name: label, exact: true }),
+    ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^\w+ Division: Act first/ }).first(),
+  ).toBeVisible();
+  await page.screenshot({ path: `${evidence}/priority-desktop.png`, fullPage: true });
+
+  // An opened area carries the model's estimate next to its vulnerability.
+  const rows = ranking(page).getByRole("listitem");
+  await rows.first().getByRole("button").click();
+  const model = detail(page).getByRole("region", { name: "Health impact (model)" });
+  await expect(model).toContainText(
+    /\d+\.\d% of low birth weight here is attributable to heat/,
+  );
+  await expect(model).toHaveCSS("background-color", "rgba(234, 115, 50, 0.12)");
+  expect(
+    api.requests.some((r) =>
+      r.startsWith("GET /api/chart/heat-outlook/geo-in-madhya-pradesh/map"),
+    ),
+  ).toBe(true);
+  expect(api.unhandled.filter((r) => !r.includes("/learning/"))).toEqual([]);
+});
+
+test("the table shows every area against every indicator, like the assessment workbook", async ({
+  page,
+}) => {
+  const api = await installVra(page, { ...planner, assessed: ["mp"] });
+  await page.goto(`/vulnerability/${MP}`);
+  await page.getByRole("tab", { name: "Table" }).click();
+
+  const table = page.getByRole("region", { name: "Assessment table" });
+  const sheet = table.getByRole("table");
+  // Composite: one row per division, ranked, with class and component scores.
+  await expect(sheet.locator("tbody tr")).toHaveCount(10);
+  await expect(sheet.locator("tbody tr").first().locator("td").first()).toHaveText("1");
+  for (const heading of [
+    "Risk score",
+    "Hazard",
+    "Exposure",
+    "Sensitivity",
+    "Adaptive capacity",
+    "Vulnerability",
+  ])
+    await expect(
+      sheet.getByRole("columnheader", { name: new RegExp(heading) }).first(),
+    ).toBeVisible();
+  // Shahdol has no exposure values: its scores are dashes, never zero.
+  const shahdol = sheet.locator("tbody tr").filter({ hasText: "Shahdol Division" });
+  await expect(shahdol).toContainText("Not scored");
+  await expect(shahdol.getByTitle("No value").first()).toBeVisible();
+  await page.screenshot({ path: `${evidence}/table-composite.png`, fullPage: true });
+
+  // Hazard: each category is one group, and an indicator no area holds is
+  // hidden until asked for.
+  await table.getByRole("tab", { name: "Hazard" }).click();
+  const empty = sheet.getByRole("columnheader", {
+    name: /Mean daily maximum heat index/,
+  });
+  await expect(empty).toHaveCount(0);
+  await table.getByRole("button", { name: "Show 1 indicator without data" }).click();
+  await expect(empty).toHaveCount(1);
+  await expect(empty).toContainText("Not scored: no data");
+  // A column no area holds is greyed, never shown as data.
+  await expect(empty).toHaveAttribute("data-unknown", "true");
+  await expect(empty).toHaveCSS("background-color", "rgb(236, 234, 231)");
+  const groupLabels = (
+    await sheet.locator("thead tr").first().locator("th").allTextContents()
+  )
+    .map((label) => label.trim())
+    .filter(Boolean);
+  expect(groupLabels).toEqual(["Extreme heat", "Flood", "Component"]);
+  await table.getByRole("button", { name: "Hide indicators without data" }).click();
+  await expect(empty).toHaveCount(0);
+
+  // A component sheet: raw values in each indicator's unit, then 0-1 scores.
+  await table.getByRole("tab", { name: "Exposure" }).click();
+  await expect(
+    sheet.getByRole("columnheader", { name: /Exposure score/ }),
+  ).toBeVisible();
+  const firstValue = sheet.locator("tbody tr").first().locator("td").nth(1);
+  await expect(firstValue).toHaveText(/^[\d,.]+$/);
+  await table.getByRole("tab", { name: "Scores 0–1" }).click();
+  await expect(table.getByRole("tab", { name: "Scores 0–1" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(table.getByRole("tab", { name: "Exposure" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(table.getByRole("tab", { name: "Values" })).toHaveAttribute(
+    "aria-selected",
+    "false",
+  );
+  await expect(firstValue).toHaveText(/^(0|1)\.\d{2}$/);
+  await page.screenshot({
+    path: `${evidence}/table-exposure-scores.png`,
+    fullPage: true,
+  });
+
+  // Sorting by a column and selecting an area name opens its drill-down.
+  await table.getByRole("tab", { name: "Composite" }).click();
+  const riskHeader = sheet.getByRole("columnheader", { name: /Risk score/ });
+  await riskHeader.getByRole("button").click();
+  await expect(riskHeader).toHaveAttribute("aria-sort", "descending");
+  await sheet.getByRole("button", { name: "Rewa Division", exact: true }).click();
+  await expect(
+    detail(page).getByRole("heading", { level: 2, name: "Rewa Division" }),
+  ).toBeVisible();
+
+  // Download: the composite sheet as CSV, one row per division.
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    table.getByRole("button", { name: "Download CSV" }).click(),
+  ]);
+  const csv = await readFile(await download.path(), "utf8");
+  const lines = csv.trim().split("\n");
+  expect(lines[0]).toContain("Risk score (0–100)");
+  expect(lines).toHaveLength(11);
+
+  // Design system: the download is a small secondary button, headers in Fira Sans.
+  const button = table.getByRole("button", { name: "Download CSV" });
+  expect(await button.evaluate((el) => getComputedStyle(el).height)).toBe("32px");
+  expect(await riskHeader.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(
+    /Fira Sans/,
+  );
+  expect(api.requests.some((url) => url.includes(`/vra/${MP}/matrix`))).toBe(true);
 });
 
 test("before any run the page says so, and sends an admin to Settings", async ({
@@ -263,13 +602,13 @@ test("an admin uploads values, sees each rejected row, runs, and the page shows 
   expect(template).toContain("bhopal,Bhopal Division,exp.population_density,,,,,");
   expect(template.some((line) => line.includes("haz.heatwave_days_12m"))).toBe(false);
 
-  // A filled file with four bad rows: unknown area, computed indicator, a
+  // A filled file with four bad rows: unknown area, a retired indicator, a
   // value that is not a number, a missing vintage.
   const csv = filledTemplate([
     "atlantis,Atlantis,exp.population_density,410,2011,Census,,",
     "bhopal,Bhopal Division,haz.heatwave_days_12m,12,2025,,,",
-    "rewa,Rewa Division,sens.elderly_share,n/a,2011,,,",
-    "sagar,Sagar Division,sens.elderly_share,6.1,,,,",
+    "rewa,Rewa Division,sens.slum_population_share,n/a,2011,,,",
+    "sagar,Sagar Division,sens.slum_population_share,6.1,,,,",
   ]);
   const accepted = csv.trim().split("\n").length - 1 - 4;
   await dialog.getByLabel("CSV file", { exact: true }).setInputFiles({
@@ -286,7 +625,7 @@ test("an admin uploads values, sees each rejected row, runs, and the page shows 
   const rejected = result.getByRole("list", { name: "Rejected rows" });
   await expect(rejected.getByRole("listitem")).toHaveText([
     /Row \d+area_code "atlantis" is not a division of Madhya Pradesh/,
-    /Row \d+indicator_code "haz.heatwave_days_12m" cannot be uploaded \(computed by CHART\)/,
+    /Row \d+indicator_code "haz.heatwave_days_12m" cannot be uploaded \(dropped\)/,
     /Row \d+value "n\/a" is not a number/,
     /Row \d+vintage is required/,
   ]);
@@ -343,7 +682,9 @@ test("an admin uploads values, sees each rejected row, runs, and the page shows 
   expect(api.runs).toEqual([MP]);
   await indicators.getByRole("button", { name: /^Hazard/ }).click();
   await expect(
-    indicators.getByRole("row", { name: "Heatwave days, last 12 months" }),
+    indicators.getByRole("row", {
+      name: "Change in extreme hot days, 2015–2024 vs 1982–2011",
+    }),
   ).toContainText("10 of 10");
   await page.screenshot({ path: `${evidence}/run-done.png`, fullPage: true });
 
@@ -392,7 +733,8 @@ test("switching country moves the frame: Kenya ranks Kenya's counties", async ({
   await expect(ranking(page)).toContainText("Bhopal Division");
 
   await choose(page, "Country", "Kenya");
-  await page.waitForURL(/\/vulnerability\/geo-ke$/);
+  // Kenya opens with Mombasa, its demo city, selected.
+  await page.waitForURL(/\/vulnerability\/geo-ke\?area=geo-ke-mombasa$/);
   await expect(
     page.getByRole("heading", { level: 1, name: "Vulnerability across Kenya" }),
   ).toBeVisible();
@@ -418,6 +760,54 @@ test("switching country moves the frame: Kenya ranks Kenya's counties", async ({
   await expect(
     detail(page).getByRole("heading", { level: 2, name: "Indore Division" }),
   ).toBeVisible();
+  expect(api.unhandled).toEqual([]);
+});
+
+test("Kenya opens on Mombasa, the map zooms to it, and its constituencies open as their own ranking", async ({
+  page,
+}) => {
+  const api = await installVra(page, { assessed: ["mp", "ke", "mombasa"] });
+  await page.goto(`/vulnerability/${MP}`);
+  await expect(ranking(page)).toContainText("Bhopal Division");
+
+  // Arriving in Kenya opens Mombasa, its demo city, already selected.
+  await choose(page, "Country", "Kenya");
+  await page.waitForURL(/\/vulnerability\/geo-ke\?area=geo-ke-mombasa$/);
+  const panel = detail(page);
+  await expect(panel.getByRole("heading", { level: 2, name: "Mombasa" })).toBeVisible();
+
+  // The map zooms in on small Mombasa; "Zoom out" returns to all of Kenya.
+  const zoom = page.getByTestId("map-zoom");
+  await expect(zoom).toHaveCSS("transform", /^matrix\((?!1, 0, 0, 1, 0, 0\))/);
+  await page.screenshot({ path: `${evidence}/mombasa-zoomed.png`, fullPage: true });
+  await page.getByRole("button", { name: "Zoom out" }).click();
+  await expect(zoom).toHaveCSS("transform", "none");
+  await expect(page.getByRole("button", { name: "Zoom out" })).toHaveCount(0);
+
+  // Closing the area stays on Kenya: the preferred area is not forced back.
+  await panel.getByRole("button", { name: "Close" }).click();
+  await page.waitForURL(/\/vulnerability\/geo-ke$/);
+  await expect(page.getByText("Area detail", { exact: true })).toHaveCount(0);
+
+  // Mombasa's six constituencies open as their own assessment.
+  await ranking(page)
+    .getByRole("button", { name: /Mombasa,/ })
+    .click();
+  await page.waitForURL(/area=geo-ke-mombasa$/);
+  const inside = detail(page).getByRole("button", {
+    name: "See Mombasa's 6 constituencies",
+  });
+  await expect(inside).toHaveCSS("height", "32px");
+  await inside.click();
+  await page.waitForURL(/\/vulnerability\/geo-ke-mombasa$/);
+  await expect(ranking(page).getByRole("listitem")).toHaveCount(6);
+  await expect(ranking(page)).toContainText("Likoni");
+  await expect(page.locator("svg path[data-interactive]")).toHaveCount(6);
+  await page.screenshot({
+    path: `${evidence}/mombasa-constituencies.png`,
+    fullPage: true,
+  });
+  expect(api.requests).toContain("GET /api/chart/vra/geo-ke-mombasa/assessment");
   expect(api.unhandled).toEqual([]);
 });
 
@@ -453,7 +843,7 @@ test("the page and the indicators card fit a phone without sideways scrolling", 
   await card(page)
     .getByRole("button", { name: /^Sensitivity/ })
     .click();
-  await expect(card(page).getByRole("row", { name: "Anaemia in women" })).toBeVisible();
+  await expect(card(page).getByRole("row", { name: "Slum population" })).toBeVisible();
   await noSidewaysScroll(page);
   await page.screenshot({ path: `${evidence}/settings-phone.png`, fullPage: true });
   await card(page).getByRole("button", { name: "Upload CSV", exact: true }).click();

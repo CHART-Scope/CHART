@@ -30,6 +30,7 @@ from .schemas import (
     CoverageResponse,
     IndicatorList,
     IngestionResult,
+    MatrixResponse,
 )
 
 router = APIRouter(prefix="/vra", tags=["vra"])
@@ -146,6 +147,16 @@ def read_map(geography_id: str, user: Reader) -> MapResponse:
 
 
 @router.get(
+    "/{geography_id}/matrix",
+    response_model=MatrixResponse,
+    summary="Read every area against every indicator, raw and scored",
+)
+def read_matrix(geography_id: str, user: Reader) -> MatrixResponse:
+    _require_reader(user, geography_id)
+    return _readable_areas(user, _call(service.load_matrix, geography_id))
+
+
+@router.get(
     "/{geography_id}/areas/{area_geography_id}",
     response_model=AreaDetailResponse,
     summary="Read one area's scores and indicator values",
@@ -246,7 +257,7 @@ async def upload_values(
 @router.post(
     "/{geography_id}/runs",
     response_model=AssessmentResponse,
-    summary="Refresh computed hazard and score the frame's areas (admin)",
+    summary="Score the frame's areas with CEEW's method (admin)",
 )
 def create_run(
     geography_id: str,

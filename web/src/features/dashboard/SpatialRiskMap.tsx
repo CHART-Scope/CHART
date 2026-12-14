@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { buttonClassName } from "@/components/Button";
 import { Skeleton } from "@/components/Skeleton";
 import {
   getCurrentAccessToken,
@@ -50,6 +51,9 @@ type Props = {
    * `onSelect` and reports aria-pressed; the others are not dimmed.
    */
   selectedGeographyIds?: ReadonlySet<string>;
+  /** Zoom in on the selected area, so a small one (Mombasa among Kenya's
+   * counties) can be seen and clicked; "Zoom out" returns to the frame. */
+  zoomToSelection?: boolean;
   onSelect?: (geographyId: string) => void;
   /** Whether this user may queue a run for an area that has none. */
   canPrepare?: boolean;
@@ -209,6 +213,7 @@ export function SpatialRiskMap({
   outcome,
   selectedGeographyId,
   selectedGeographyIds,
+  zoomToSelection = false,
   onSelect,
   canPrepare = false,
   source,
@@ -415,6 +420,14 @@ export function SpatialRiskMap({
     );
     return projectAreas({ ...data, areas });
   }, [data, geographyId]);
+  const [zoomDismissed, setZoomDismissed] = useState<string | null>(null);
+  const zoom = useMemo(() => {
+    if (!zoomToSelection || !selectedGeographyId || selectedGeographyId === geographyId)
+      return null;
+    if (zoomDismissed === selectedGeographyId) return null;
+    const shape = shapes.find((item) => item.area.geography_id === selectedGeographyId);
+    return shape ? zoomFor(shape.path) : null;
+  }, [zoomToSelection, selectedGeographyId, geographyId, zoomDismissed, shapes]);
   const shaded = shapes.filter((shape) => shape.area.value_percent !== null);
   const highest = shaded.reduce(
     (peak, shape) =>
@@ -493,6 +506,7 @@ export function SpatialRiskMap({
               role="group"
               aria-label={describe(shapes, highest, scale)}
               aria-busy={isUpdating}
+              data-zoomed={zoom ? true : undefined}
             >
               <defs>
                 {/* Two different absences, drawn differently. "Not run yet" is
@@ -552,6 +566,15 @@ export function SpatialRiskMap({
                   />
                 </pattern>
               </defs>
+              <g
+                className={styles.zoom}
+                data-testid="map-zoom"
+                style={{
+                  transform: zoom
+                    ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.k})`
+                    : "none",
+                }}
+              >
               {shapes.map((shape) => {
                 const selected = selectedGeographyIds
                   ? shape.area.geography_id != null &&
@@ -637,7 +660,19 @@ export function SpatialRiskMap({
                   />
                 );
               })}
+              </g>
             </svg>
+
+            {zoom && selectedGeographyId ? (
+              <button
+                type="button"
+                className={buttonClassName({ variant: "secondary", size: "sm" })}
+                data-placement="map-corner"
+                onClick={() => setZoomDismissed(selectedGeographyId)}
+              >
+                Zoom out
+              </button>
+            ) : null}
 
             {isUpdating ? (
               <span className={styles.transitionStatus} role="status">
@@ -750,6 +785,36 @@ export function SpatialRiskMap({
 const VIEW_WIDTH = 640;
 const VIEW_HEIGHT = 420;
 const PADDING = 8;
+/** The zoomed area fills at most this share of the view, and the zoom never
+ * passes MAX_ZOOM, so its neighbours stay in sight for context. */
+const ZOOM_FILL = 0.45;
+const MAX_ZOOM = 8;
+
+/** The translate and scale that centre a projected path in the view. */
+function zoomFor(path: string): { x: number; y: number; k: number } | null {
+  const numbers = path.match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
+  if (numbers.length < 4) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let index = 0; index + 1 < numbers.length; index += 2) {
+    minX = Math.min(minX, numbers[index]);
+    maxX = Math.max(maxX, numbers[index]);
+    minY = Math.min(minY, numbers[index + 1]);
+    maxY = Math.max(maxY, numbers[index + 1]);
+  }
+  const k = Math.min(
+    MAX_ZOOM,
+    (VIEW_WIDTH * ZOOM_FILL) / Math.max(maxX - minX, 1),
+    (VIEW_HEIGHT * ZOOM_FILL) / Math.max(maxY - minY, 1),
+  );
+  // Only small areas zoom: a large one is already easy to see and click.
+  if (k < 2) return null;
+  const centreX = (minX + maxX) / 2;
+  const centreY = (minY + maxY) / 2;
+  return { x: VIEW_WIDTH / 2 - centreX * k, y: VIEW_HEIGHT / 2 - centreY * k, k };
+}
 
 type ProjectedArea = { area: MapArea; path: string };
 

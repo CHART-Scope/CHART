@@ -47,6 +47,7 @@
   /* Sequential classes for relative indices (the vulnerability map): one
      warm ramp built from amber and maroon, lightness falling as risk rises,
      so the order survives greyscale and colour-vision differences. */
+  --color-seq-0: color-mix(in srgb, var(--color-amber) 5%, var(--color-white));
   --color-seq-1: color-mix(in srgb, var(--color-amber) 14%, var(--color-white));
   --color-seq-2: color-mix(in srgb, var(--color-amber) 42%, var(--color-white));
   --color-seq-3: var(--color-amber);
@@ -57,6 +58,9 @@
   --surface-card: var(--color-white);
   --surface-muted: var(--color-grey-light);
   --surface-inverse: var(--color-charcoal);
+  /* A control or chip sitting on a charcoal surface (the agent bar, dark headers). */
+  --surface-inverse-raised: #3a3c41;
+  --shadow-float: 0 18px 48px rgb(30 31 33 / 28%), 0 2px 6px rgb(30 31 33 / 12%);
   --surface-accent: var(--color-maroon);
   --surface-outlook: #0f6cbd;
 

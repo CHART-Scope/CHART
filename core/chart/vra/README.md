@@ -1,49 +1,55 @@
 # VRA module
 
 The vulnerability and resilience assessment scores the child areas of a frame
-geography (a state's divisions, a country's counties) on hazard, exposure,
-sensitivity and adaptive capacity, and combines them into a risk score with a
-class, a rank and the indicators that drive it.
+geography (Madhya Pradesh's districts) on hazard, exposure, sensitivity and
+adaptive capacity, and combines them into a risk score with a class, a rank
+and the indicators that drive it, using CEEW's method.
 
 | File                      | Role                                                                                                                                                                                                                                                                    |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `catalogue.json`          | Every indicator: component, unit, direction relative to risk (+1 more is worse), route (computed, upload, manual, pull), status (included, context, dropped), rationale and CEEW sheet reference. Synced into `vra_indicator` on API start, at setup, and on first use. |
-| `scoring.py`              | The `vra-v1` method as pure functions (no FastAPI, Dagster or database).                                                                                                                                                                                                |
-| `service.py`              | Frame and areas, CSV validation and upserts, hazard computed from `district_climate`, runs, reads.                                                                                                                                                                      |
+| `catalogue.json`          | CEEW's indicators: component, category, unit, direction relative to risk (+1 more is worse), status, rationale, CEEW code (`ceew_ref`), value rules and an optional `weight` (default 1). Synced into `vra_indicator` on API start, at setup, and on first use; indicators no longer listed are marked dropped and never scored. |
+| `scoring.py`              | CEEW's method (`ceew-v1`) as pure functions (no FastAPI, Dagster or database).                                                                                                                                                                                          |
+| `service.py`              | Frame and areas, CSV validation and upserts, runs, reads.                                                                                                                                                                                                               |
 | `routes.py`, `schemas.py` | Thin `/vra/...` endpoints and their response shapes.                                                                                                                                                                                                                    |
 
-## Method (`vra-v1`)
+## Method (`ceew-v1`)
+
+CHART uses CEEW's vulnerability and risk method, exactly as in CEEW's VRA
+workbook, so planners see the same district scores in both. Credit CEEW
+wherever the scores are shown.
 
 1. Universe: the frame's child areas, framed like the dashboard map (a leaf
    is framed on its siblings). With `?level=<level>` on the upload, template,
    coverage and run endpoints, it is every area of that level beneath the
-   frame instead (`level=district` on Madhya Pradesh: all 52 districts across
-   its 10 divisions, ranked together). The run records `comparison_level`;
-   reads for a child frame (a division's districts) use the newest run that
-   scored those areas, its own or such a run on an ancestor.
-2. For each included indicator with values in at least 3 areas: clip to the
-   5th-95th percentile across the universe (linear interpolation), scale to
-   0-1 and flip when direction is -1, so every score points towards risk. An
-   indicator with no spread, too few areas or no data is excluded with that
-   reason.
-3. Component = equal-weight mean of the area's indicator scores, if it has at
-   least two thirds of the component's scoreable indicators; otherwise null.
-   The adaptive-capacity mean is the lack of capacity (LAC); the component is
-   reported as capacity, AC = 1 - LAC.
-4. Vulnerability = mean of sensitivity and LAC (whichever exist). Risk =
-   (max(H, .01) * max(E, .01) * max(V, .01))^(1/3), null if H, E or V is
-   null (`missing_reason = insufficient_data`).
-5. Classes are quartiles of the scored areas' risk (low, moderate, high,
-   very_high); rank 1 is the highest risk. Drivers are up to three indicators
-   scoring at least 0.8, largest contribution first.
+   frame instead (`level=district` on Madhya Pradesh: all 52 districts,
+   ranked together). The run records `comparison_level`; reads for a child
+   frame use the newest run that scored those areas.
+2. Each included indicator is min-max scaled across the areas that have it:
+   (x − min) / (max − min), or (max − x) / (max − min) where it runs against
+   its component. A constant indicator scores 1. Missing values stay missing.
+   Hazard, exposure and sensitivity scores point towards risk; adaptive
+   capacity scores point towards capacity.
+3. Component = weighted sum of the area's indicator scores (weights default
+   to 1; CEEW's PCA weights go in the catalogue's `weight`), min-max scaled
+   again across the areas. An area with none of a component's indicators has
+   no score for it. As in the workbook, an indicator an area is missing adds
+   nothing to its sum.
+4. Vulnerability V = (S + 0.001) ÷ (AC + 0.01). Risk = (H + 0.001) ×
+   (E + 0.001) × V, min-max scaled to 0–1. The run stores the unscaled V and
+   risk index per area in `params.raw`; `vulnerability` and `risk` hold the
+   scaled values.
+5. Areas are ranked by risk (1 = highest) and split into five quantile
+   classes (very_high, high, moderate, low, very_low). Drivers are up to
+   three indicators scoring at least 0.8 towards risk.
 
-Each run stores its parameters, per-indicator bounds, class breaks, an input
-hash (indicator directions plus every value and vintage used) and an output
-hash, so the same inputs reproduce the same output hash.
+Each run stores its parameters, weights, per-indicator bounds, class breaks,
+an input hash (indicator directions, weights and every value and vintage
+used) and an output hash, so the same inputs reproduce the same output hash.
 
-Computed hazard: heatwave days and peak maximum temperature over the latest
-12 complete months (monthly ERA5), and the change in very hot and extreme hot
-days, 2015-2024 against 1982-2011 (daily ERA5, `hot_days.py`).
+Verification: `pipelines/vra/data/mp-ceew/build.py --expected` recalculates
+CEEW's workbook with LibreOffice for CHART's 52 districts and writes
+`expected.csv`; the E2E test uploads `mp_ceew_vra.csv`, runs the assessment
+and requires every component, the risk score and the rank to match.
 
 ## Values
 
@@ -88,18 +94,13 @@ days, 2015-2024 against 1982-2011 (daily ERA5, `hot_days.py`).
   actionable errors. Validation checks structure and numeric rules, not the
   truth of a source, its denominator or its boundary crosswalk. Those still
   require review before import.
-- Computed hazard: each run recomputes `haz.heatwave_days_12m` (sum of
-  monthly `heatwave_days`) and `haz.tmax_monthly_max_12m` (mean of
-  `tmax_monthly_max_c`) over the 12 months ending at the latest complete
-  observed ERA5 month in the frame. Sample data is ignored; an area missing
-  any month of the window gets no value. Values reference their `climate_run`.
 - Scoring uses the newest vintage per indicator and area. Missing values are
   never filled or treated as zero.
 
 ## Endpoints
 
 Readers (risk reader roles and geography scope): `GET /vra/indicators`,
-`GET /vra/{geography_id}/assessment`, `/map`, `/areas/{area_geography_id}`.
+`GET /vra/{geography_id}/assessment`, `/map`, `/matrix`, `/areas/{area_geography_id}`.
 Administrators (`chart_admin` and scope): `GET /vra/{geography_id}/coverage`,
 `/template.csv`, `POST /vra/{geography_id}/values`, `POST /vra/{geography_id}/runs`.
 Every geography-scoped route checks access to both the requested geography
@@ -122,3 +123,62 @@ inputs, so importing new data requires a new run to update scores.
 Verification: `make e2e` includes live CSV upload and assessment regressions
 against real Keycloak, HTTP, PostGIS and browser boundaries in root `e2e/`.
 Existing `core/tests/test_vra_api.py` remains compatibility coverage.
+
+## Data shared by CEEW
+
+`pipelines/vra/data/mp-ceew` turns CEEW's VRA workbook into a district upload:
+every indicator CEEW marks "In composite" on its four tabs, as CEEW lists it
+(raw values, CEEW's units, the year in its name). The catalogue holds CEEW's
+indicators and codes. Maihar, Mauganj and Pandhurna (formed 2023) have no
+CHART boundary yet, so their rows are left out. Credit CEEW wherever these
+values are shown.
+
+## The Vulnerability page
+
+The page is in the sidebar for anyone with VRA read access in their planning
+area. Beside the map, "Where is resilience need greatest?" ranks every area by
+its composite risk score on 0–100 (the run's risk × 100), with a pill coloured
+by the stored class, a legend whose ranges are the scores shown in each class,
+and a search. Selecting an area opens its hazard, exposure, sensitivity and
+adaptive capacity scores (capacity as itself, in green: more capacity lowers
+the risk), plus the full drill-down below.
+
+### Table view
+
+A **Map | Table** switch shows the same run as a workbook (`GET
+/vra/{geography_id}/matrix`), laid out like the assessment spreadsheets:
+
+- **Composite**: every area with its rank, class, risk score (0–100) and the
+  hazard, exposure, sensitivity, adaptive capacity and vulnerability scores.
+- **Hazard, Exposure, Sensitivity, Adaptive capacity**: areas as rows,
+  included indicators as columns grouped by category, then the component
+  score. **Values** shows each indicator in its unit; **Scores 0–1** shows the
+  run's relative score, oriented so higher means more risk. A column the run
+  left out says why (no data yet).
+
+Columns sort (missing always last), an area's name opens its drill-down, and
+**Download CSV** saves the sheet shown. A missing value is a dash, never zero.
+Before any run the matrix holds the newest stored values, unscored.
+
+### Link to the modelling estimates
+
+When the heat-health model is published for the frame (the heat-outlook map
+for low birth weight answers), the map gets three views:
+
+- **Vulnerability**: the VRA class.
+- **Health impact**: the model's share of low birth weight attributable to
+  heat, in the dashboard's percent bands.
+- **Priority**: both together, each split at the frame's median: *Act first*
+  (both high), *Watch health impact*, *Build resilience*, *Lower on both*.
+  Areas missing either value stay unclassified, never "Lower".
+
+The opened area also shows its model estimate. Without a published model the
+page shows vulnerability alone. The VRA score never feeds the model, and the
+model never changes the VRA score; Priority is a display-only overlay.
+
+## Explaining an indicator
+
+On the Vulnerability page each indicator name opens "About this data": the
+catalogue rationale and expected values, the area's value and vintage, its
+relative score and contribution with how scaling works, its source, method and
+caveats, and, when missing, why and how it gets filled.
