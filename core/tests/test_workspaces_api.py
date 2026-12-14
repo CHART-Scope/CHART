@@ -35,6 +35,11 @@ from chart.shared.db.models import (
 )
 from chart.workspaces import people
 
+# Seeded India and Kenya departments (chart.access.capabilities).
+IN_HEALTH = "Dept of Health & Family Welfare; NHM"
+IN_WATER = "PWD & Transport"
+KE_HEALTH = "Ministry of Health; county health departments"
+
 PLACES = (
     ("geo-in", "IN", "country", "India", None, "/india"),
     ("geo-in-mp", "IN", "state", "Madhya Pradesh", "geo-in", "/india/madhya-pradesh"),
@@ -246,7 +251,7 @@ def test_a_platform_admin_creates_a_country_workspace_with_its_defaults(world) -
 def test_an_invitation_is_accepted_at_first_sign_in_with_its_grants_and_departments(
     india,
 ) -> None:
-    water = india["departments"]["Water"]
+    water = india["departments"][IN_WATER]
     invited = _invite(
         "root",
         india["id"],
@@ -260,7 +265,9 @@ def test_an_invitation_is_accepted_at_first_sign_in_with_its_grants_and_departme
     assert body["status"] == "pending"
     assert body["email"] == "priya@example.org"
     assert body["email_sent"] is True
-    assert sorted(d["name"] for d in body["departments"]) == ["Hydrology", "Water"]
+    assert sorted(d["name"] for d in body["departments"]) == sorted(
+        ["Hydrology", IN_WATER]
+    )
     assert india["emails"] == ["priya"]
     # Inviting again while pending is refused.
     again = _invite(
@@ -275,7 +282,9 @@ def test_an_invitation_is_accepted_at_first_sign_in_with_its_grants_and_departme
         ("Madhya Pradesh", "Planning lead")
     ]
     assert workspace["grants"][0]["capabilities"]["people"] == "write"
-    assert sorted(d["name"] for d in workspace["departments"]) == ["Hydrology", "Water"]
+    assert sorted(d["name"] for d in workspace["departments"]) == sorted(
+        ["Hydrology", IN_WATER]
+    )
     assert me["geographyScopes"] == ["/india/madhya-pradesh"]
     invitations = client_for("root").get(f"/workspaces/{india['id']}/invitations")
     assert invitations.json()["items"][0]["status"] == "accepted"
@@ -356,7 +365,7 @@ def test_nobody_grants_more_than_they_hold_or_outside_their_places(india) -> Non
 
 def test_changing_a_member_needs_people_manage_and_takes_effect_at_once(india) -> None:
     _join(india, "priya", "planning_lead", "geo-in-mp")
-    _join(india, "ravi", "viewer", "geo-in-mp-bhopal", ["Water"])
+    _join(india, "ravi", "viewer", "geo-in-mp-bhopal", [IN_WATER])
     roles = india["roles"]
     change = {
         "grants": [
@@ -366,7 +375,7 @@ def test_changing_a_member_needs_people_manage_and_takes_effect_at_once(india) -
             },
             {"role_id": roles["viewer"], "geography_id": "geo-in-mp"},
         ],
-        "department_ids": [india["departments"]["Health"]],
+        "department_ids": [india["departments"][IN_HEALTH]],
     }
     path = f"/workspaces/{india['id']}/members/ravi"
     # A planning lead invites but does not manage people.
@@ -382,7 +391,7 @@ def test_changing_a_member_needs_people_manage_and_takes_effect_at_once(india) -
     ]
     me = _me("ravi")["workspaces"][0]
     assert {g["roleKey"] for g in me["grants"]} == {"viewer", "implementation_officer"}
-    assert [d["name"] for d in me["departments"]] == ["Health"]
+    assert [d["name"] for d in me["departments"]] == [IN_HEALTH]
     assert client_for("ravi").get(
         "/access/check?module=actions&level=write&place=/india/madhya-pradesh/bhopal"
     ).json() == {"allowed": True, "code": None}
@@ -474,13 +483,13 @@ def test_members_see_people_whose_places_overlap_theirs_only(india) -> None:
 
 def test_departments_are_rows_members_add_rename_archive_and_delete(india) -> None:
     _join(india, "priya", "planning_lead", "geo-in-mp")
-    _join(india, "ravi", "viewer", "geo-in-mp-bhopal", ["Water"])
+    _join(india, "ravi", "viewer", "geo-in-mp-bhopal", [IN_WATER])
     path = f"/workspaces/{india['id']}/departments"
     listed = client_for("ravi").get(path).json()
     assert sorted(item["name"] for item in listed["items"]) == sorted(
         india["departments"]
     )
-    assert listed["mine"] == [india["departments"]["Water"]]
+    assert listed["mine"] == [india["departments"][IN_WATER]]
     # A viewer reads; a planning lead adds; only a Workspace admin manages.
     assert client_for("ravi").post(path, json={"name": "Hydrology"}).json() == {
         "error": "CAPABILITY_NOT_ALLOWED"
@@ -499,7 +508,7 @@ def test_departments_are_rows_members_add_rename_archive_and_delete(india) -> No
     )
     assert any(i["name"] == "Hydrology unit" for i in renamed.json()["items"])
     # In use: archive, not delete. Unused: delete.
-    water = india["departments"]["Water"]
+    water = india["departments"][IN_WATER]
     assert client_for("root").delete(f"{path}/{water}").json() == {
         "error": "DEPARTMENT_IN_USE"
     }
@@ -513,7 +522,7 @@ def test_departments_are_rows_members_add_rename_archive_and_delete(india) -> No
     assert client_for("root").delete(f"{path}/{hydrology}").status_code == 200
     # Departments narrow writes, so joining one takes people:write: a viewer
     # cannot add themselves, a planning lead can, and anyone may leave.
-    health = india["departments"]["Health"]
+    health = india["departments"][IN_HEALTH]
     assert client_for("ravi").put(
         f"{path}/mine", json={"department_ids": [health]}
     ).json() == {"error": "DEPARTMENT_JOIN_NOT_ALLOWED"}
@@ -521,16 +530,16 @@ def test_departments_are_rows_members_add_rename_archive_and_delete(india) -> No
     mine = client_for("priya").put(f"{path}/mine", json={"department_ids": [health]})
     assert mine.json()["mine"] == [health]
     assert [d["name"] for d in _me("priya")["workspaces"][0]["departments"]] == [
-        "Health"
+        IN_HEALTH
     ]
     left = client_for("priya").put(f"{path}/mine", json={"department_ids": []})
     assert left.json()["mine"] == []
 
 
 def test_department_ownership_narrows_writes_to_its_members(india) -> None:
-    _join(india, "ravi", "data_officer", "geo-in-mp", ["Water"])
-    _join(india, "kofi", "data_officer", "geo-in-mp", ["Health"])
-    water = india["departments"]["Water"]
+    _join(india, "ravi", "data_officer", "geo-in-mp", [IN_WATER])
+    _join(india, "kofi", "data_officer", "geo-in-mp", [IN_HEALTH])
+    water = india["departments"][IN_WATER]
     ownership = {"resources": [{"kind": "data_source", "key": "era5"}]}
     path = f"/workspaces/{india['id']}/departments/{water}/ownership"
     assert client_for("ravi").put(path, json=ownership).json() == {
@@ -565,7 +574,7 @@ def test_a_departments_ownership_narrows_writes_in_its_own_country_only(
         for item in client_for("root")
         .get(f"/workspaces/{kenya['id']}/departments")
         .json()["items"]
-        if item["name"] == "Health"
+        if item["name"] == KE_HEALTH
     )
     owned = client_for("root").put(
         f"/workspaces/{kenya['id']}/departments/{kenya_health}/ownership",
@@ -577,7 +586,7 @@ def test_a_departments_ownership_narrows_writes_in_its_own_country_only(
     )
     assert pull.status_code == 202, pull.text
     # In India, an India department's ownership still narrows the write.
-    india_health = india["departments"]["Health"]
+    india_health = india["departments"][IN_HEALTH]
     client_for("root").put(
         f"/workspaces/{india['id']}/departments/{india_health}/ownership",
         json={"resources": [{"kind": "data_source", "key": "era5"}]},
