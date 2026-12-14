@@ -43,6 +43,25 @@
             "url": "{stub}/attachments/attE2EImage00001",
             "filename": "counselling.png",
             "type": "image/png"
+          },
+          {
+            "id": "attE2EGuide00001",
+            "url": "{stub}/attachments/attE2EGuide00001",
+            "filename": "Heat guide – midwives.pdf",
+            "type": "application/pdf",
+            "thumbnails": {
+              "large": {
+                "url": "{stub}/attachments/attE2EGuidePrev1",
+                "width": 512,
+                "height": 724
+              }
+            }
+          },
+          {
+            "id": "attE2EPage000001",
+            "url": "{stub}/attachments/attE2EPage000001",
+            "filename": "keep-your-home-cool-during-a-heatwave",
+            "type": "text/html"
           }
         ],
         "Status": "Published",

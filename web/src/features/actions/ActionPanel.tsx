@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 
 import { InlineSelect } from "@/components/InlineSelect";
+import type { ActionDocument } from "@/lib/actionsClient";
 
 import { costDots, type Action } from "./actionCatalog";
+import { ActionDocuments } from "./ActionDocuments";
 import styles from "./ActionPanel.module.css";
 import { timingSeason } from "./planLabels";
 import { RichText } from "./RichText";
@@ -48,12 +50,16 @@ export function ActionPanel({
   const bodyRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const [activeSection, setActiveSection] = useState<SectionId>("overview");
+  const [previewing, setPreviewing] = useState<ActionDocument | null>(null);
+  // Escape closes an open PDF preview first, not the whole panel.
+  const previewOpen = useRef(false);
+  previewOpen.current = previewing !== null;
   const open = action !== null;
 
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !previewOpen.current) onClose();
     };
     document.addEventListener("keydown", onKey);
     const previousOverflow = document.body.style.overflow;
@@ -286,6 +292,11 @@ export function ActionPanel({
                     </ul>
                   </>
                 ) : null}
+                <ActionDocuments
+                  documents={action.documents}
+                  previewing={previewing}
+                  onPreview={setPreviewing}
+                />
               </section>
             </div>
           </>

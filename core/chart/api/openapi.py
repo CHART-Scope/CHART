@@ -221,6 +221,18 @@ OPERATION_DOCUMENTATION: dict[
             "200": "The published actions, where they were read from and when they were published."
         },
     ),
+    ("get", "/actions/documents/{name}"): OperationDocumentation(
+        summary="Download a published action's PDF",
+        description=(
+            "Returns a PDF the current action feed publishes, read from the "
+            "documents/ folder beside CHART_ACTIONS_URL, as a download under its "
+            "Airtable file name. Only file names the feed lists are served. "
+            "Public; no sign-in required."
+        ),
+        success_responses={
+            "200": "The PDF bytes, sent as an attachment under the file name it has in Airtable."
+        },
+    ),
     ("get", "/live"): OperationDocumentation(
         summary="Check whether the API process is alive",
         description=(

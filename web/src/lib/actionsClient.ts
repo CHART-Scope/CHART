@@ -10,6 +10,8 @@ import type { PlanTiming } from "@/lib/savedPlansClient";
 export type CostLevel = "No additional cost" | "Low" | "Medium" | "High" | "Variable";
 export type Reference = { citation: string; url: string | null };
 export type ActionImage = { url: string; filename: string };
+/** A PDF and, when Airtable made one, a picture of its first page. */
+export type ActionDocument = ActionImage & { preview_url: string | null };
 
 export type Action = {
   id: string;
@@ -38,6 +40,7 @@ export type Action = {
   case_studies: Reference[];
   thumbnail: ActionImage | null;
   images: ActionImage[];
+  documents: ActionDocument[];
 };
 
 export type ActionList = {

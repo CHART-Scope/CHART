@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Path, Query, Response
 from starlette.concurrency import run_in_threadpool
 
 from chart.shared.db.models import AppGeography
 from chart.shared.db.session import get_session_factory
 
-from .feed import list_actions
+from .feed import find_document, list_actions, read_document
 from .schemas import ActionList
 
 router = APIRouter(tags=["actions"])
@@ -25,6 +26,42 @@ async def read_actions(
     country = await run_in_threadpool(_country_of, geography) if geography else None
     # The first read (or a refresh) fetches the feed over HTTP.
     return await run_in_threadpool(list_actions, country)
+
+
+@router.get(
+    "/actions/documents/{name}",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def download_document(
+    name: Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,64}\.pdf$")],
+) -> Response:
+    """A published action's PDF as a download, under its original file name."""
+
+    document = await run_in_threadpool(find_document, name)
+    if document is None:
+        raise HTTPException(status_code=404, detail="DOCUMENT_NOT_FOUND")
+    try:
+        body = await run_in_threadpool(read_document, name)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="DOCUMENT_UNAVAILABLE") from exc
+    filename = (
+        document.filename
+        if document.filename.lower().endswith(".pdf")
+        else f"{document.filename}.pdf"
+    )
+    fallback = "".join(c if c.isascii() and c not in '"\\' else "_" for c in filename)
+    return Response(
+        body,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{fallback}"; '
+                f"filename*=UTF-8''{quote(filename)}"
+            ),
+            "Cache-Control": "public, max-age=300",
+        },
+    )
 
 
 def _country_of(geography_id: str) -> str:

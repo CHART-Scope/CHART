@@ -21,13 +21,21 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from .schemas import ActionContent, ActionFeed, ActionList, FeedAction, FeedSource
+from .schemas import (
+    ActionContent,
+    ActionFeed,
+    ActionList,
+    Document,
+    FeedAction,
+    FeedSource,
+)
 
 DEFAULT_FEED_URL = (
     "https://chart-actions-repository.s3.eu-north-1.amazonaws.com/v1/actions.json"
 )
 BUNDLED_PATH = Path(__file__).with_name("actions.json")
 MAX_BYTES = 5 * 1024 * 1024
+MAX_DOCUMENT_BYTES = 25 * 1024 * 1024
 
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()
@@ -97,6 +105,32 @@ def _fetch(url: str) -> ActionFeed:
     if len(body) > MAX_BYTES:
         raise ValueError("action feed is larger than 5 MB")
     return ActionFeed.model_validate(json.loads(body))
+
+
+def find_document(name: str) -> Document | None:
+    """A PDF the current feed publishes, by its file name."""
+
+    feed, _source = load_feed()
+    for action in feed.actions:
+        for document in action.documents:
+            if document.url.rsplit("/", 1)[-1] == name:
+                return document
+    return None
+
+
+def read_document(name: str) -> bytes:
+    """The PDF's bytes, read from beside the feed (never from a URL in it)."""
+
+    base = os.getenv("CHART_ACTIONS_URL", DEFAULT_FEED_URL).strip()
+    if not base:
+        raise OSError("no action feed is configured")
+    url = f"{base.rsplit('/', 1)[0]}/documents/{name}"
+    request = urllib.request.Request(url, headers={"User-Agent": "CHART"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        body = response.read(MAX_DOCUMENT_BYTES + 1)
+    if len(body) > MAX_DOCUMENT_BYTES:
+        raise ValueError("document is larger than 25 MB")
+    return body
 
 
 @lru_cache(maxsize=1)
