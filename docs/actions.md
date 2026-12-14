@@ -123,6 +123,9 @@ The public feed:
 
 The publisher refuses to publish a feed with no actions, so unpublishing
 every row by mistake does not empty the app.
+When Airtable answers busy or failing (429 or 5xx), it reads the page again,
+up to three times; if it still fails, the run stops before uploading
+anything and names the table and Airtable's message, never the token.
 
 ## Running the publisher
 
