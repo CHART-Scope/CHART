@@ -12,6 +12,8 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -102,6 +104,17 @@ def test_publisher_keeps_only_published_allowed_content():
         "attE2EImage00001.png",
         "attE2EThumb00001.png",
     ]
+    # A PDF in Image Attachments becomes a document with its first-page
+    # preview; a saved web page is not published at all.
+    (guide,) = counsel["documents"]
+    assert guide["filename"] == "Heat guide – midwives.pdf"
+    assert guide["url"].endswith("/v1/documents/attE2EGuide00001.pdf")
+    assert guide["preview_url"].endswith("/v1/documents/attE2EGuide00001-preview.png")
+    assert sorted(path.name for path in (FEED_DIR / "documents").iterdir()) == [
+        "attE2EGuide00001-preview.png",
+        "attE2EGuide00001.pdf",
+    ]
+    assert "keep-your-home-cool" not in text
     assert (FEED_DIR / "images/attE2EThumb00001.png").read_bytes()[:4] == b"\x89PNG"
     assert actions["Cool shelters in markets"]["thumbnail"] is None
 
@@ -181,13 +194,57 @@ def test_without_any_good_read_the_bundled_copy_is_served():
     # A fresh API whose feed URL refuses connections, as on a machine offline.
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+        closed = sock.getsockname()[1]
+    with api_process(f"http://127.0.0.1:{closed}/actions.json") as url:
+        response = httpx.get(url + "/actions", timeout=30)
+        assert response.status_code == 200, response.text
+        bundled = json.loads(
+            (ROOT / "core/chart/actions/actions.json").read_text(encoding="utf-8")
+        )
+        assert response.json()["source"] == "bundled"
+        assert [item["id"] for item in response.json()["items"]] == [
+            action["id"] for action in bundled["actions"]
+        ]
+        # Nothing is published offline, so there is no PDF to download.
+        missing = httpx.get(url + "/actions/documents/attE2EGuide00001.pdf")
+        assert missing.status_code == 404
+
+
+def test_a_published_pdf_downloads_under_its_own_name():
+    feed = os.environ["CHART_E2E_AI_STUB"] + "/v1/actions.json"
+    with api_process(feed) as url:
+        response = httpx.get(url + "/actions/documents/attE2EGuide00001.pdf")
+        assert response.status_code == 200, response.text
+        assert response.headers["content-type"] == "application/pdf"
+        disposition = response.headers["content-disposition"]
+        assert disposition.startswith(
+            'attachment; filename="Heat guide _ midwives.pdf"'
+        )
+        assert "filename*=UTF-8''Heat%20guide%20%E2%80%93%20midwives.pdf" in disposition
+        assert (
+            response.content
+            == (FEED_DIR / "documents/attE2EGuide00001.pdf").read_bytes()
+        )
+        # Only PDFs the feed publishes, and only plain file names.
+        unknown = httpx.get(url + "/actions/documents/attE2EUnknown001.pdf")
+        assert unknown.status_code == 404
+        assert unknown.json() == {"error": "DOCUMENT_NOT_FOUND"}
+        assert httpx.get(url + "/actions/documents/..%2Factions.json").status_code in (
+            404,
+            422,
+        )
+
+
+@contextmanager
+def api_process(feed_url: str) -> Iterator[str]:
+    """A fresh API on its own port reading the action feed at ``feed_url``."""
+
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
-        closed = sock.getsockname()[1]
+        port = sock.getsockname()[1]
     env = {
         **os.environ,
-        "CHART_ACTIONS_URL": f"http://127.0.0.1:{closed}/actions.json",
+        "CHART_ACTIONS_URL": feed_url,
         "CHART_ACTIONS_TIMEOUT_SECONDS": "2",
     }
     api = subprocess.Popen(
@@ -205,15 +262,7 @@ def test_without_any_good_read_the_bundled_copy_is_served():
                     break
             except httpx.HTTPError:
                 time.sleep(1)
-        response = httpx.get(url + "/actions", timeout=30)
-        assert response.status_code == 200, response.text
-        bundled = json.loads(
-            (ROOT / "core/chart/actions/actions.json").read_text(encoding="utf-8")
-        )
-        assert response.json()["source"] == "bundled"
-        assert [item["id"] for item in response.json()["items"]] == [
-            action["id"] for action in bundled["actions"]
-        ]
+        yield url
     finally:
         api.terminate()
         api.wait(timeout=15)

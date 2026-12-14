@@ -103,9 +103,14 @@ The public feed:
   season.
 - **Images:** attach the action's cover picture to **Thumbnail Icon** (the
   first one is used; the list card shows it, and the action-type emoji when
-  there is none) and supporting pictures to **Image Attachments**. Only image
-  files are published. They are copied to S3, because Airtable's own links
-  expire after a few hours.
+  there is none) and supporting pictures to **Image Attachments**. They are
+  copied to S3, because Airtable's own links expire after a few hours.
+- **Documents:** a PDF in **Image Attachments** is published as a document
+  with Airtable's picture of its first page. The action panel shows that
+  page; opening it previews the whole PDF, and **Download** saves it under
+  its own name. Other files there, such as web pages Airtable saved from a
+  pasted link, are not published: put links in **References** as
+  `Title: https://…` instead.
 - **Triggers:** **Trigger alert level**, **Trigger threshold**, **Trigger
   threshold unit** and **Trigger lead time (days)** are published as they
   are, next to the free-text **CHART decision trigger**.
@@ -168,6 +173,14 @@ in that country's wording. Without a geography it returns every action with
 the generic wording. The endpoint is public, like the feed. An unknown
 geography gets `404 GEOGRAPHY_NOT_FOUND`.
 
+`GET /actions/documents/<name>.pdf` returns a published PDF as a download
+(`Content-Disposition: attachment`, the Airtable file name). It serves only
+a PDF the current feed lists, read from `documents/` beside
+`CHART_ACTIONS_URL`, never from a URL in the feed; anything else is
+`404 DOCUMENT_NOT_FOUND`, and an unreadable file `502 DOCUMENT_UNAVAILABLE`.
+The S3 bucket sends no CORS headers, so the browser cannot save the file
+under its name straight from S3.
+
 ## Feed format (schema version 1)
 
 `core/chart/actions/schemas.py` is the authoritative definition. A feed
@@ -207,6 +220,13 @@ containing any field not listed below fails validation and is not served.
       "case_studies": [],
       "thumbnail": {"url": "https://…/images/att456.png", "filename": "icon.png"},
       "images": [{"url": "https://…/images/att123.png", "filename": "kit.png"}],
+      "documents": [
+        {
+          "url": "https://…/documents/att789.pdf",
+          "filename": "Heat guide.pdf",
+          "preview_url": "https://…/documents/att789-preview.png"
+        }
+      ],
       "by_country": {
         "KE": {"stakeholders": ["CHP", "CHA"], "departments": ["Ministry of Health; county health departments"]}
       }
@@ -219,7 +239,8 @@ containing any field not listed below fails validation and is not served.
 - `seasons`: `before`, `during` and/or `after` the heat season.
 - `cost_level`: one of `No additional cost`, `Low`, `Medium`, `High`,
   `Variable`, or `null` when not yet assessed.
-- `thumbnail`: the cover picture, or `null`; `images`: supporting pictures.
+- `thumbnail`: the cover picture, or `null`; `images`: supporting pictures;
+  `documents`: PDFs, each with `preview_url` (its first page) or `null`.
 - `trigger_*`: each may be `null` when not filled in.
 - `by_country`: may set `description`, `rationale` and `cost_reasoning`
   (shown after the generic text) and `departments` and `stakeholders`
@@ -240,6 +261,7 @@ repository, so its public read never exposes anything else. The publisher's
 | `v1/actions.json` | Last, on each change | The live feed (`Cache-Control: max-age=300`) |
 | `v1/archive/<published_at>.json` | Before the live file | Every version published, for audit or rollback |
 | `v1/images/<attachment id>.<ext>` | First | Copies of Airtable images |
+| `v1/documents/<attachment id>.pdf` | First | Copies of Airtable PDFs, with `<attachment id>-preview.<ext>` first pages |
 
 `v1` is the feed's schema version. A future, incompatible format would be
 published beside it under `v2/`, so existing installs keep working.

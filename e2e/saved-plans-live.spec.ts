@@ -111,6 +111,30 @@ test("a planner saves a dashboard view, opens its actions and removes it", async
       name: "counselling.png",
     }),
   ).toHaveAttribute("href", /\/v1\/images\/attE2EImage00001\.png$/);
+  // A PDF shows its first page and downloads through the API under its own
+  // name; opening it previews the whole PDF, and Escape closes only that.
+  const evidence = detail.getByRole("region", { name: "Evidence" });
+  await expect(evidence.getByRole("link", { name: "Download" })).toHaveAttribute(
+    "href",
+    "/api/chart/actions/documents/attE2EGuide00001.pdf",
+  );
+  const guide = evidence.getByRole("button", {
+    name: "Preview Heat guide – midwives.pdf",
+  });
+  await expect(guide.locator("img")).toHaveAttribute(
+    "src",
+    /\/v1\/documents\/attE2EGuide00001-preview\.png$/,
+  );
+  await guide.click();
+  const preview = page.getByRole("dialog", { name: "Heat guide – midwives.pdf" });
+  await expect(preview.locator("iframe")).toHaveAttribute(
+    "src",
+    /\/v1\/documents\/attE2EGuide00001\.pdf$/,
+  );
+  await expect(preview.getByRole("link", { name: "Download PDF" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(preview).toHaveCount(0);
+  await expect(detail).toBeVisible();
   await expect(detail.getByRole("link", { name: /WHO heat guide/ })).toHaveAttribute(
     "href",
     "https://www.who.int/e2e-heat",
