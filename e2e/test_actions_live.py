@@ -52,7 +52,7 @@ def publish(out: Path, **env) -> subprocess.CompletedProcess:
 @pytest.fixture
 def stub_state():
     yield
-    control(feed="ok", airtable_empty=False)
+    control(feed="ok", airtable_empty=False, airtable_fail=0)
 
 
 def by_title(items):
@@ -131,6 +131,21 @@ def test_publisher_refuses_an_empty_feed_and_a_bad_token(tmp_path, stub_state):
     assert denied.returncode != 0 and "401" in denied.stderr
     assert not (tmp_path / "denied/actions.json").exists()
     assert "wrong-token" not in denied.stderr
+
+    # A briefly failing Airtable is read again; one that keeps failing stops
+    # the publish with the table it was reading, never the token.
+    control(airtable_fail=2)
+    retried = publish(tmp_path / "retried", AIRTABLE_RETRY_SECONDS="0")
+    assert retried.returncode == 0, retried.stderr
+    assert (tmp_path / "retried/actions.json").exists()
+    control(airtable_fail=3)
+    failing = publish(tmp_path / "failing", AIRTABLE_RETRY_SECONDS="0")
+    assert failing.returncode == 1
+    assert "Airtable answered 500 reading 'Generic actions'" in failing.stderr
+    assert "attempt 3 of 3" in failing.stderr and "SERVER_ERROR" in failing.stderr
+    assert "Traceback" not in failing.stderr
+    assert STUB_AIRTABLE["AIRTABLE_TOKEN"] not in failing.stderr
+    assert not (tmp_path / "failing/actions.json").exists()
 
     missing = publish(tmp_path / "missing", AIRTABLE_TOKEN="")
     assert missing.returncode == 2 and "Set AIRTABLE_TOKEN" in missing.stderr
