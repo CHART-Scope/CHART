@@ -23,6 +23,8 @@ import os
 import re
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -65,6 +67,15 @@ COUNTRY_FIELDS = {
     "departments": "Responsible department",
     "stakeholders": "Responsible stakeholders",
 }
+# Airtable answers these when busy or briefly failing; a read is tried again.
+RETRY_STATUSES = {429, 500, 502, 503, 504}
+ATTEMPTS = 3
+
+
+class AirtableError(RuntimeError):
+    """Airtable refused a read; the message names the table, never the token."""
+
+
 # Structured trigger columns, copied as they are (numbers stay numbers).
 TRIGGER_FIELDS = {
     "trigger_alert_level": "Trigger alert level",
@@ -226,14 +237,32 @@ def fetch_records(api_url: str, base_id: str, token: str) -> dict[str, list[dict
             request = urllib.request.Request(
                 url, headers={"Authorization": f"Bearer {token}"}
             )
-            with urllib.request.urlopen(request, timeout=30) as response:
-                page = json.load(response)
+            page = _read_page(request, table)
             rows.extend(page["records"])
             offset = page.get("offset")
             if not offset:
                 break
         records[table] = rows
     return records
+
+
+def _read_page(request: urllib.request.Request, table: str) -> dict:
+    """One page of a table, tried again on a busy or failing Airtable."""
+
+    pause = float(os.environ.get("AIRTABLE_RETRY_SECONDS", "5"))
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(300).decode("utf-8", "replace").strip()
+            if exc.code not in RETRY_STATUSES or attempt == ATTEMPTS:
+                raise AirtableError(
+                    f"Airtable answered {exc.code} reading {table!r}"
+                    f" (attempt {attempt} of {ATTEMPTS}): {detail}"
+                ) from None
+        time.sleep(pause * attempt)
+    raise AssertionError("unreachable")
 
 
 def upload(out: Path, bucket: str, prefix: str, stamp: str) -> None:
@@ -298,7 +327,12 @@ def main(argv: list[str] | None = None) -> int:
     base_id = os.environ.get("AIRTABLE_BASE_ID", DEFAULT_BASE_ID)
     public_url = f"https://{args.bucket}.s3.{args.region}.amazonaws.com/{args.prefix}"
 
-    feed = build_feed(fetch_records(api_url, base_id, token))
+    try:
+        records = fetch_records(api_url, base_id, token)
+    except AirtableError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    feed = build_feed(records)
     if not feed["actions"] and not args.allow_empty:
         print(
             "No Published actions; refusing to publish an empty feed.", file=sys.stderr

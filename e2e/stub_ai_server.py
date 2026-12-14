@@ -30,7 +30,8 @@ from pathlib import Path
 MODELS = ["stub-fail", "stub-small"]
 # feed: "ok" serves --feed, "down" answers 503, "invalid" adds a field the
 # feed schema forbids. airtable_empty: every table has no rows.
-STATE = {"rank_fail": False, "feed": "ok", "airtable_empty": False}
+# airtable_fail: answer that many Airtable reads with 500 before serving rows.
+STATE = {"rank_fail": False, "feed": "ok", "airtable_empty": False, "airtable_fail": 0}
 LOCK = threading.Lock()
 AIRTABLE_TOKEN = "e2e-airtable-token"
 PAGE_SIZE = 2
@@ -97,6 +98,9 @@ def make_handler(log: Path, airtable: Path | None, feed: Path | None):
             if self.headers.get("Authorization") != f"Bearer {AIRTABLE_TOKEN}":
                 return self._reply(401, {"error": {"type": "AUTHENTICATION_REQUIRED"}})
             table = urllib.parse.unquote(url.path.split("/")[3])
+            if STATE["airtable_fail"]:
+                STATE["airtable_fail"] -= 1
+                return self._reply(500, {"error": {"type": "SERVER_ERROR"}})
             host, port = self.server.server_address[:2]
             fixture = json.loads(
                 airtable.read_text().replace("{stub}", f"http://{host}:{port}")
