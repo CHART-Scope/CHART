@@ -711,10 +711,8 @@ Two learnings the release shape encodes:
 
 !!! note "Frontend contract"
 Any UI panel that calls a per-place model endpoint must send the district
-id when the user has picked one, not just the parent state id. On the
-dashboard the two hooks that do this are `useAutoPrediction` and
-`useWhatIfScore`, both computing `effectiveGeographyId = adminUnit ??
-    geographyId`. Panels that also read per-place history
+id when the user has picked one, not just the parent state id:
+`effectiveGeographyId = adminUnit ?? geographyId`. Panels that also read per-place history
 (`listPredictionRequests`) apply the same rule.
 
 ### Adding another model in the same release shape
