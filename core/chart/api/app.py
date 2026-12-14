@@ -23,7 +23,6 @@ from chart.audit.routes import router as audit_router
 from chart.auth.routes import router as auth_router
 from chart.climate.routes import router as climate_router
 from chart.climate.schemas import ErrorResponse, HealthResponse
-from chart.erf_registry.routes import router as erf_registry_router
 from chart.setup.bootstrap_routes import router as bootstrap_router
 from chart.geographies.routes import router as geographies_router
 from chart.api.map_geometry import MapGeometryMiddleware
@@ -144,7 +143,6 @@ app.include_router(access_router)
 app.include_router(saved_plans_router)
 app.include_router(recommendations_router)
 app.include_router(learning_router)
-app.include_router(erf_registry_router)
 app.include_router(model_catalog_router)
 app.include_router(model_releases_router)
 app.include_router(bootstrap_router)
