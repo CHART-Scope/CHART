@@ -18,7 +18,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from chart.access import principal as access
-from chart.access.capabilities import DEFAULT_DEPARTMENTS, DEFAULT_ROLES, MODULES
+from chart.access.capabilities import (
+    COUNTRY_DEPARTMENTS,
+    DEFAULT_ROLES,
+    GENERIC_DEPARTMENTS,
+    MODULES,
+)
 from chart.access.workspaces import ensure_workspace
 from chart.api.app import app
 from chart.access.signin import SignIn
@@ -36,6 +41,10 @@ from chart.shared.db.models import (
     MembershipDepartment,
     MembershipGrant,
 )
+
+# Seeded India departments (chart.access.capabilities).
+IN_HEALTH = "Dept of Health & Family Welfare; NHM"
+IN_WATER = "PWD & Transport"
 
 PLACES = (
     ("geo-in", "IN", "country", "India", None, "/india"),
@@ -67,8 +76,8 @@ PEOPLE = {
         "active",
         False,
     ),
-    "ravi": ([("implementation_officer", "geo-in-mp")], ["Water"], "active", False),
-    "dina": ([("data_officer", "geo-in-mp")], ["Health"], "active", False),
+    "ravi": ([("implementation_officer", "geo-in-mp")], [IN_WATER], "active", False),
+    "dina": ([("data_officer", "geo-in-mp")], [IN_HEALTH], "active", False),
     "gone": ([("planning_lead", "geo-in")], [], "disabled", False),
     "root": ([], [], "active", True),
 }
@@ -212,7 +221,18 @@ def test_a_new_workspace_is_seeded_once_with_the_default_roles_and_departments(
         names = session.scalars(
             select(Department.name).where(Department.workspace_id == again.id)
         ).all()
-        assert sorted(names) == sorted(DEFAULT_DEPARTMENTS)
+        # India starts with the action repository's India departments.
+        assert sorted(names) == sorted(COUNTRY_DEPARTMENTS["IN"])
+        assert "Dept of Health & Family Welfare; NHM" in names
+
+        # A country without its own list starts with the generic ones.
+        nigeria = ensure_workspace(session, "NG")
+        session.commit()
+        assert sorted(
+            session.scalars(
+                select(Department.name).where(Department.workspace_id == nigeria.id)
+            ).all()
+        ) == sorted(GENERIC_DEPARTMENTS)
 
         # A country with departments already keeps them and gets no seed.
         session.add(Department(country_code="KE", name="County health"))
@@ -277,8 +297,8 @@ def test_grants_cover_below_read_above_and_reach_nothing_beside(as_user) -> None
 def test_writes_to_an_owned_resource_need_one_of_its_departments(
     as_user, factory
 ) -> None:
-    water = _department_id(factory, "Water")
-    health = _department_id(factory, "Health")
+    water = _department_id(factory, IN_WATER)
+    health = _department_id(factory, IN_HEALTH)
     place = "/india/madhya-pradesh/bhopal"
 
     def check(user: str, module: str, level: str, departments: list[int]):

@@ -27,11 +27,14 @@ it**); a saved plan opens it on the plan's season.
 
 Each workspace keeps its own departments as rows, never a fixed list
 (Settings → **Departments**; [access control](access-control.md)). A new
-workspace starts with Health, Climate change, Environment, Water, Disaster
-management, Urban development and Labour. Every member picks the ones they
-work in; departments write adds one (also from an invitation), and
-departments manage renames, archives (kept on past records) or deletes an
-unused one. A Workspace admin sets which data sources and VRA indicator
+workspace starts with the action repository's **Responsible department**
+options: India's and Kenya's own lists (the **India - …** and **Kenya - …**
+columns), the generic list (Health, Disaster management, Meteorology, …)
+anywhere else. Workspaces created before this keep their own list
+([where the list comes from](access-control.md#where-the-first-departments-come-from)).
+Every member picks the ones they work in; departments write adds one (also
+from an invitation), and departments manage renames, archives (kept on past
+records) or deletes an unused one. A Workspace admin sets which data sources and VRA indicator
 groups each department owns: writes to those then need one of its
 departments unless the person manages that area. Assigning actions to
 departments comes with the action status work.

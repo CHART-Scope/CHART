@@ -140,14 +140,35 @@ limit reading.
 
 ### Departments are data
 
-- When a workspace is created, it is seeded from a default list in seed data
-  (Health, Climate change, Environment, Water, Disaster management, Urban
-  development, Labour). It is not seeded on first read.
+- When a workspace is created, it is seeded with the action repository's
+  "Responsible department" options (`COUNTRY_DEPARTMENTS` and
+  `GENERIC_DEPARTMENTS` in `capabilities.py`, copied from Airtable in
+  December 2026): India's or Kenya's own list, otherwise the generic one. It
+  is not seeded on first read. Existing workspaces keep what their members
+  made; nothing reseeds or migrates them.
 - `departments:write` adds one and `departments:manage` renames or archives.
   Archiving hides a department from pickers but keeps it on past
   assignments, so history stays readable. A department with no members or
   assignments can be deleted.
 - Names are unique per workspace, ignoring case.
+
+### Where the first departments come from
+
+The seed lists are the options of the **Responsible department** fields in
+the action repository's Airtable base ("CHART actions – three-table test",
+read on 14 December 2026), so the departments people join use the same
+names the actions name:
+
+- **Generic actions → Responsible department** (10 options): the generic
+  list, used for any country without its own.
+- **Generic actions → India - Responsible department** (12) and **Kenya -
+  Responsible department** (11): India's and Kenya's lists. The
+  **India-only** and **Kenya-only** tables' own department options are
+  subsets of these.
+
+The lists are copied into `capabilities.py`, not read from Airtable: the app
+never calls Airtable ([actions](actions.md)). When the Airtable options
+change, update the lists by hand; that affects new workspaces only.
 
 ## Invitations
 
