@@ -1006,10 +1006,11 @@ def test_ceew_upload_file_is_a_clean_district_upload() -> None:
         assert row["notes"].startswith("CEEW "), row
 
 
-def test_a_state_run_on_ceews_file_equals_ceews_workbook(as_user, factory) -> None:
-    """Regression: CEEW's Madhya Pradesh file, uploaded and run at district
-    level, gives the components, risk and rank CEEW's workbook formulas give
-    (expected.csv, recalculated from the workbook for the same 52 districts)."""
+WORKBOOK = "ceew_vra_workbook_2026-11-24.xlsx"
+
+
+def _seed_ceew_districts(factory) -> None:
+    """CHART's 52 Madhya Pradesh districts under their divisions."""
 
     districts = list(csv.DictReader((DATA / "chart_districts.csv").open()))
     with factory() as session:
@@ -1041,22 +1042,14 @@ def test_a_state_run_on_ceews_file_equals_ceews_workbook(as_user, factory) -> No
                 step,
             )
         session.commit()
-    client = as_user(ADMIN)
 
-    upload = client.post(
-        f"/vra/{MP}/values?file_name=mp_ceew_vra.csv&level=district",
-        content=(DATA / "mp_ceew_vra.csv").read_bytes(),
-        headers={"content-type": "text/csv"},
-    )
-    assert upload.status_code == 200, upload.text
-    assert upload.json()["rows_rejected"] == 0
-    run = client.post(f"/vra/{MP}/runs?level=district")
-    assert run.status_code == 200, run.text
-    body = run.json()
-    assert body["run"]["method_version"] == "ceew-v1"
-    assert body["run"]["area_count"] == 52
 
-    got = {area["code"]: area for area in body["areas"]}
+def _assert_equals_ceews_composite(areas: list[dict], factory) -> None:
+    """Components, risk and rank equal expected.csv (CEEW's own formulas,
+    recalculated for the same 52 districts), and the stored run keeps the
+    unscaled vulnerability ratio and risk index."""
+
+    got = {area["code"]: area for area in areas}
     expected = list(csv.DictReader((DATA / "expected.csv").open()))
     assert len(expected) == 52 and set(got) == {row["area_code"] for row in expected}
     for row in expected:
@@ -1075,6 +1068,85 @@ def test_a_state_run_on_ceews_file_equals_ceews_workbook(as_user, factory) -> No
             float(row["vulnerability_ratio"]), rel=1e-9
         )
         assert raw["risk"] == pytest.approx(float(row["risk_index"]), rel=1e-9)
+
+
+def test_a_state_run_on_ceews_file_equals_ceews_workbook(as_user, factory) -> None:
+    """Regression: CEEW's Madhya Pradesh file, uploaded and run at district
+    level, gives the components, risk and rank CEEW's workbook formulas give."""
+
+    _seed_ceew_districts(factory)
+    client = as_user(ADMIN)
+
+    upload = client.post(
+        f"/vra/{MP}/values?file_name=mp_ceew_vra.csv&level=district",
+        content=(DATA / "mp_ceew_vra.csv").read_bytes(),
+        headers={"content-type": "text/csv"},
+    )
+    assert upload.status_code == 200, upload.text
+    assert upload.json()["rows_rejected"] == 0
+    run = client.post(f"/vra/{MP}/runs?level=district")
+    assert run.status_code == 200, run.text
+    body = run.json()
+    assert body["run"]["method_version"] == "ceew-v1"
+    assert body["run"]["area_count"] == 52
+    _assert_equals_ceews_composite(body["areas"], factory)
+
+
+def test_the_load_command_reads_ceews_workbook_and_reproduces_its_ranks(
+    as_user, factory, monkeypatch, capsys
+) -> None:
+    """``chart-load-vra``: CEEW's workbook, read straight from the .xlsx, gives
+    the committed upload row for row; loading it ingests every value, stores a
+    district-level run equal to CEEW's own composite, and the page reads it.
+    A workbook naming a district CHART does not know is refused whole."""
+
+    from chart.vra import load, workbook
+
+    districts = workbook.load_districts(DATA / "chart_districts.csv")
+    rows = workbook.read_rows(DATA / WORKBOOK, districts, workbook.catalogue_codes())
+    assert rows == list(csv.DictReader((DATA / "mp_ceew_vra.csv").open()))
+    assert len({r["area_code"] for r in rows}) == 52
+
+    _seed_ceew_districts(factory)
+    with factory() as session:
+        result, assessment = load.load_workbook(
+            session,
+            DATA / WORKBOOK,
+            districts_path=DATA / "chart_districts.csv",
+            user_id="loader",
+        )
+        session.commit()
+    assert result.status == "completed", result.rejections[:3]
+    assert (result.rows_accepted, result.rows_rejected) == (len(rows), 0)
+    assert assessment is not None and assessment.run.area_count == 52
+    _assert_equals_ceews_composite([a.model_dump() for a in assessment.areas], factory)
+    with factory() as session:
+        stored = session.scalar(select(VraRun).order_by(VraRun.id.desc()))
+        assert (stored.id, stored.created_by) == (assessment.run.id, "loader")
+    drill = as_user(ADMIN).get(f"/vra/{MP}/matrix")
+    assert drill.status_code == 200, drill.text
+
+    # The command itself: same load again (an update in place), a readable
+    # report, exit code 0.
+    monkeypatch.setattr(load, "get_session_factory", lambda: factory)
+    code = load.main(
+        [
+            str(DATA / WORKBOOK),
+            "--districts",
+            str(DATA / "chart_districts.csv"),
+            "--user",
+            "cli",
+        ]
+    )
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert f"{len(rows)} values accepted, 0 rejected" in out
+    assert "52 areas" in out and " 1  Rajgarh" in out, out
+
+    with pytest.raises(workbook.WorkbookError, match="no CHART match"):
+        workbook.read_rows(DATA / WORKBOOK, {}, workbook.catalogue_codes())
+    with pytest.raises(workbook.WorkbookError, match="missing from the catalogue"):
+        workbook.read_rows(DATA / WORKBOOK, districts, {})
 
 
 def test_a_division_reader_sees_the_state_frame_but_only_their_own_area(

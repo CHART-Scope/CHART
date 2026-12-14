@@ -5,12 +5,12 @@ geography (Madhya Pradesh's districts) on hazard, exposure, sensitivity and
 adaptive capacity, and combines them into a risk score with a class, a rank
 and the indicators that drive it, using CEEW's method.
 
-| File                      | Role                                                                                                                                                                                                                                                                    |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| File                      | Role                                                                                                                                                                                                                                                                                                                             |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `catalogue.json`          | CEEW's indicators: component, category, unit, direction relative to risk (+1 more is worse), status, rationale, CEEW code (`ceew_ref`), value rules and an optional `weight` (default 1). Synced into `vra_indicator` on API start, at setup, and on first use; indicators no longer listed are marked dropped and never scored. |
-| `scoring.py`              | CEEW's method (`ceew-v1`) as pure functions (no FastAPI, Dagster or database).                                                                                                                                                                                          |
-| `service.py`              | Frame and areas, CSV validation and upserts, runs, reads.                                                                                                                                                                                                               |
-| `routes.py`, `schemas.py` | Thin `/vra/...` endpoints and their response shapes.                                                                                                                                                                                                                    |
+| `scoring.py`              | CEEW's method (`ceew-v1`) as pure functions (no FastAPI, Dagster or database).                                                                                                                                                                                                                                                   |
+| `service.py`              | Frame and areas, CSV validation and upserts, runs, reads.                                                                                                                                                                                                                                                                        |
+| `routes.py`, `schemas.py` | Thin `/vra/...` endpoints and their response shapes.                                                                                                                                                                                                                                                                             |
 
 ## Method (`ceew-v1`)
 
@@ -48,8 +48,9 @@ used) and an output hash, so the same inputs reproduce the same output hash.
 
 Verification: `pipelines/vra/data/mp-ceew/build.py --expected` recalculates
 CEEW's workbook with LibreOffice for CHART's 52 districts and writes
-`expected.csv`; the E2E test uploads `mp_ceew_vra.csv`, runs the assessment
-and requires every component, the risk score and the rank to match.
+`expected.csv`; the E2E tests load the workbook (through the upload and
+through `chart-load-vra`), run the assessment and require every component,
+the risk score and the rank to match.
 
 ## Values
 
@@ -126,12 +127,17 @@ Existing `core/tests/test_vra_api.py` remains compatibility coverage.
 
 ## Data shared by CEEW
 
-`pipelines/vra/data/mp-ceew` turns CEEW's VRA workbook into a district upload:
-every indicator CEEW marks "In composite" on its four tabs, as CEEW lists it
-(raw values, CEEW's units, the year in its name). The catalogue holds CEEW's
-indicators and codes. Maihar, Mauganj and Pandhurna (formed 2023) have no
-CHART boundary yet, so their rows are left out. Credit CEEW wherever these
-values are shown.
+`chart.vra.workbook` reads CEEW's VRA workbook: every indicator CEEW marks
+"In composite" on its four tabs, as CEEW lists it (raw values, CEEW's units,
+the year in its name), mapped to the catalogue through `ceew_ref` and to
+CHART's districts through `pipelines/vra/data/mp-ceew/chart_districts.csv`.
+`make vra-load WORKBOOK=<xlsx>` (`chart-load-vra`) syncs the catalogue,
+upserts the values at district level and stores a run in one step; it
+refuses a workbook naming an indicator or district CHART does not know, and
+exits non-zero when any row is rejected. Maihar, Mauganj and Pandhurna
+(formed 2023) have no CHART boundary yet, so their rows are left out. The
+committed workbook and `mp_ceew_vra.csv` are the draft of 24 Nov 2026; credit
+CEEW wherever these values are shown.
 
 ## The Vulnerability page
 
@@ -168,8 +174,8 @@ for low birth weight answers), the map gets three views:
 - **Vulnerability**: the VRA class.
 - **Health impact**: the model's share of low birth weight attributable to
   heat, in the dashboard's percent bands.
-- **Priority**: both together, each split at the frame's median: *Act first*
-  (both high), *Watch health impact*, *Build resilience*, *Lower on both*.
+- **Priority**: both together, each split at the frame's median: _Act first_
+  (both high), _Watch health impact_, _Build resilience_, _Lower on both_.
   Areas missing either value stay unclassified, never "Lower".
 
 The opened area also shows its model estimate. Without a published model the
