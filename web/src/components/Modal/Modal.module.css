@@ -5,7 +5,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 50;
+  /* Above side panels (the action panel is 60), below select menus (100). */
+  z-index: 70;
   padding: 16px;
 }
 

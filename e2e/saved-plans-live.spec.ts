@@ -131,7 +131,9 @@ test("a planner saves a dashboard view, opens its actions and removes it", async
     "src",
     /\/v1\/documents\/attE2EGuide00001\.pdf$/,
   );
-  await expect(preview.getByRole("link", { name: "Download PDF" })).toBeVisible();
+  // The preview sits above the action panel: its Download button is not
+  // covered (a trial click fails on a covered element).
+  await preview.getByRole("link", { name: "Download PDF" }).click({ trial: true });
   await page.keyboard.press("Escape");
   await expect(preview).toHaveCount(0);
   await expect(detail).toBeVisible();
