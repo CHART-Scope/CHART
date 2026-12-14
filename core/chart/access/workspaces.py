@@ -13,7 +13,7 @@ from chart.shared.db.models import (
     WorkspaceRecord,
 )
 
-from .capabilities import DEFAULT_DEPARTMENTS, DEFAULT_ROLES
+from .capabilities import DEFAULT_ROLES, default_departments
 
 
 def ensure_workspace(
@@ -65,7 +65,7 @@ def ensure_workspace(
     if not departments:
         session.add_all(
             Department(country_code=code, workspace_id=workspace.id, name=name)
-            for name in DEFAULT_DEPARTMENTS
+            for name in default_departments(code)
         )
     session.flush()
     return workspace

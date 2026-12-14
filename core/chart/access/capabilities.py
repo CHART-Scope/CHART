@@ -55,15 +55,56 @@ DEFAULT_ROLES: dict[str, tuple[str, dict[str, str]]] = {
     "viewer": ("Viewer", dict(_READ_ALL)),
 }
 
-DEFAULT_DEPARTMENTS = (
+# A new workspace's departments: the "Responsible department" options of the
+# action repository (Airtable, December 2026), so the departments members pick
+# match the ones actions name. Members rename, archive and add their own.
+GENERIC_DEPARTMENTS = (
     "Health",
-    "Climate change",
-    "Environment",
-    "Water",
     "Disaster management",
-    "Urban development",
-    "Labour",
+    "Meteorology",
+    "Labour and occupational safety",
+    "Local government",
+    "Transport and public works",
+    "Rural development",
+    "Education",
+    "Social protection",
+    "Environment and urban planning",
 )
+COUNTRY_DEPARTMENTS = {
+    "IN": (
+        "Dept of Health & Family Welfare; NHM",
+        "SDMA; NDMA India",
+        "IMD",
+        "Ministry of Labour & Employment; State Labour Depts",
+        "Urban local bodies; municipal corporations",
+        "PWD & Transport",
+        "Rural Development",
+        "Dept of School Education & Literacy; State School Education Depts",
+        "MoEFCC; State Forest Depts",
+        "Ministry of Housing & Urban Affairs; State Urban Development Depts",
+        "Ministry of Social Justice & Empowerment; State Social Welfare Depts",
+        "Ministry of Women & Child Development; State WCD Depts",
+    ),
+    "KE": (
+        "Ministry of Health; county health departments",
+        "NDMA Kenya; county disaster units",
+        "KMD",
+        "MoLSP; DOSHS",
+        "County governments",
+        "Ministry of Education; county ECDE departments",
+        "State Dept for Public Works; county public works",
+        "Ministry of Environment, Climate Change and Forestry; Kenya Forest Service",
+        "State Dept for Housing and Urban Development; county physical planning",
+        "State Dept for Social Protection and Senior Citizen Affairs",
+        "Directorate of Children Services",
+    ),
+}
+
+
+def default_departments(country_code: str) -> tuple[str, ...]:
+    """The departments a new workspace for this country starts with."""
+
+    return COUNTRY_DEPARTMENTS.get(country_code.upper(), GENERIC_DEPARTMENTS)
 
 
 def higher(a: str | None, b: str | None) -> str | None:
