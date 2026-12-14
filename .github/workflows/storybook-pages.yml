@@ -11,7 +11,7 @@ on:
       - "mkdocs.yml"
       - "package.json"
       - "package-lock.json"
-      - "scripts/check_docs_links.py"
+      - "web/scripts/check_docs_links.py"
       - "web/.storybook/**"
       - "web/package.json"
       - "web/public/**"
@@ -30,7 +30,7 @@ on:
       - "mkdocs.yml"
       - "package.json"
       - "package-lock.json"
-      - "scripts/check_docs_links.py"
+      - "web/scripts/check_docs_links.py"
       - "web/.storybook/**"
       - "web/package.json"
       - "web/public/**"
@@ -86,7 +86,7 @@ jobs:
         run: python -m mkdocs build --strict --site-dir web/storybook-static/docs
 
       - name: Check documentation links
-        run: python scripts/check_docs_links.py web/storybook-static/docs
+        run: python web/scripts/check_docs_links.py web/storybook-static/docs
 
       - name: Upload project site
         if: github.event_name != 'pull_request'
