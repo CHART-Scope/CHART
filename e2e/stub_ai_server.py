@@ -7,7 +7,8 @@ HTTP contracts CHART uses:
   and the classifier's ``/rank``;
 - the Airtable records API (``/v0/<base>/<table>``, two rows per page) over
   ``--airtable`` fixture records, and their image attachments;
-- the public action feed (``/v1/actions.json``), read from ``--feed``.
+- the public action feed (``/v1/actions.json``), read from ``--feed``, and
+  the PDFs published beside it (``/v1/documents/<name>``).
 
 It records each request it receives (whether it carried an Authorization
 header, never the header itself) and can be told to fail through ``/control``.
@@ -73,6 +74,11 @@ def make_handler(log: Path, airtable: Path | None, feed: Path | None):
             url = urllib.parse.urlsplit(self.path)
             if url.path == "/v1/actions.json" and feed is not None:
                 return self._feed()
+            if url.path.startswith("/v1/documents/") and feed is not None:
+                document = feed.parent / "documents" / url.path.rsplit("/", 1)[-1]
+                if document.is_file():
+                    return self._send(200, document.read_bytes(), "application/pdf")
+                return self._reply(404, {"error": "not found"})
             if url.path.startswith("/v0/") and airtable is not None:
                 return self._airtable(url)
             if url.path.startswith("/attachments/"):

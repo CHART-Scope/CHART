@@ -1212,6 +1212,46 @@
         }
       }
     },
+    "/actions/documents/{name}": {
+      "get": {
+        "tags": [
+          "actions"
+        ],
+        "summary": "Download a published action's PDF",
+        "description": "Returns a PDF the current action feed publishes, read from the documents/ folder beside CHART_ACTIONS_URL, as a download under its Airtable file name. Only file names the feed lists are served. Public; no sign-in required.",
+        "operationId": "download_document_actions_documents__name__get",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}\\.pdf$",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The PDF bytes, sent as an attachment under the file name it has in Airtable.",
+            "content": {
+              "application/pdf": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/workspaces": {
       "get": {
         "tags": [
@@ -5949,6 +5989,14 @@
             "type": "array",
             "title": "Images",
             "default": []
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/Document"
+            },
+            "type": "array",
+            "title": "Documents",
+            "default": []
           }
         },
         "additionalProperties": false,
@@ -8065,6 +8113,37 @@
         },
         "type": "object",
         "title": "DepartmentUpdate"
+      },
+      "Document": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url",
+          "filename"
+        ],
+        "title": "Document",
+        "description": "A PDF, with a picture of its first page when Airtable made one."
       },
       "Driver": {
         "properties": {

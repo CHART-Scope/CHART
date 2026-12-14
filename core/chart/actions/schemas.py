@@ -32,6 +32,14 @@ class Image(Strict):
     filename: str
 
 
+class Document(Strict):
+    """A PDF, with a picture of its first page when Airtable made one."""
+
+    url: str
+    filename: str
+    preview_url: str | None = None
+
+
 class CountryText(Strict):
     """Country wording for a place in that country.
 
@@ -72,6 +80,7 @@ class ActionContent(Strict):
     case_studies: list[Reference] = []
     thumbnail: Image | None = None
     images: list[Image] = []
+    documents: list[Document] = []
 
 
 class FeedAction(ActionContent):
