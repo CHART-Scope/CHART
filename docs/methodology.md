@@ -57,6 +57,29 @@ separately fitted models.
 - Estimates relying on temperatures rarely seen when the model was fitted are
   flagged.
 
+## Vulnerability (with CEEW)
+
+The Vulnerability page uses the vulnerability and risk assessment that CEEW
+(Council on Energy, Environment and Water) leads for Madhya Pradesh, with
+CEEW's indicators and method, so the district scores match CEEW's workbook.
+Credit CEEW wherever they are shown.
+
+- Each indicator is scaled between the lowest and highest district (0–1);
+  hazard, exposure and sensitivity scores point towards risk, adaptive
+  capacity scores towards capacity.
+- Each component (hazard, exposure, sensitivity, adaptive capacity) adds up
+  its indicator scores and is scaled to 0–1 again.
+- Vulnerability = (sensitivity + 0.001) ÷ (adaptive capacity + 0.01); risk =
+  (hazard + 0.001) × (exposure + 0.001) × vulnerability, scaled to 0–1.
+- Districts are ranked by risk and split into five equal classes, very high
+  to very low.
+
+The vulnerability score never feeds the health model, and the model never
+changes it; the Priority view shows the two side by side. CEEW's assessment
+is still a draft: many exposure, sensitivity and adaptive-capacity indicators
+have no values yet, so ranks will move as CEEW fills them. See the
+[VRA module](https://github.com/CHART-Scope/CHART/blob/dev/core/chart/vra/README.md).
+
 ## Limits
 
 - Area values aggregate coarser climate grids; they do not add spatial detail

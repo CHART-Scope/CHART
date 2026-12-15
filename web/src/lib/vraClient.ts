@@ -18,7 +18,7 @@ import { mapGeometryParam, type MapResponse } from "./dashboardClient";
 export type VraComponent = "hazard" | "exposure" | "sensitivity" | "adaptive_capacity";
 export type VraRoute = "computed" | "upload" | "manual" | "pull";
 export type VraStatus = "included" | "context" | "dropped";
-export type VraRiskClass = "low" | "moderate" | "high" | "very_high";
+export type VraRiskClass = "very_low" | "low" | "moderate" | "high" | "very_high";
 
 export type VraValueSchema = {
   type: "number" | "integer" | "binary";
@@ -79,6 +79,35 @@ export type VraAssessment = {
   area_level_label: string | null;
   run: VraRun | null;
   areas: VraArea[];
+};
+
+/** One column of the matrix; `excluded_reason` says why the run left it out. */
+export type VraMatrixIndicator = {
+  code: string;
+  name: string;
+  component: VraComponent;
+  category: string;
+  unit: string;
+  direction_to_risk: 1 | -1;
+  excluded_reason: string | null;
+};
+
+export type VraMatrixCell = {
+  raw: number | null;
+  normalised: number | null;
+  vintage: string | null;
+};
+
+/** An area's row: its scores plus each indicator's value; absent = missing. */
+export type VraMatrixArea = VraArea & { values: Record<string, VraMatrixCell> };
+
+export type VraMatrix = {
+  geography_id: string;
+  name: string;
+  area_level_label: string | null;
+  run: VraRun | null;
+  indicators: VraMatrixIndicator[];
+  areas: VraMatrixArea[];
 };
 
 export type VraIndicatorValue = {
@@ -222,6 +251,20 @@ export async function fetchVraAssessment(
     signal: options.signal,
   });
   return readJson<VraAssessment>(response);
+}
+
+/** Every area against every included indicator, raw and scored. */
+export async function fetchVraMatrix(
+  geographyId: string,
+  accessToken: string | null | undefined,
+  options: Options = {},
+): Promise<VraMatrix> {
+  const response = await authFetch(`${base(geographyId)}/matrix`, {
+    accessToken,
+    signal: options.signal,
+    cache: "default",
+  });
+  return readJson<VraMatrix>(response);
 }
 
 /** The frame's areas in the risk map's shape; `value_percent` is risk × 100. */

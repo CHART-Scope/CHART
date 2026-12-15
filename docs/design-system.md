@@ -26,6 +26,13 @@ that mirrors them in `infra/keycloak/themes/chart/login/resources/css/chart.css`
   action in dark headers (`Button variant="inverse"`), never on ivory.
 - **Status as tint plus text:** a 10–12% tint fill with full-strength text,
   never a solid block of colour.
+- **Sequential scale (risk classes):** `--color-seq-0` to `--color-seq-4`,
+  amber tints to maroon, lightest = lowest. The vulnerability classes use all
+  five: very low `seq-0`, low `seq-1`, moderate `seq-2`, high `seq-3`, very
+  high `seq-4`.
+- **Names on maps:** area names sit on the map itself (`SpatialRiskMap`
+  `labels`), Fira Sans 600 in charcoal with an ivory halo so they read on the
+  darkest fill; areas too small for a name go unnamed rather than overlapping.
 
 ## Sizes
 

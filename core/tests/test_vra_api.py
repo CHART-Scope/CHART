@@ -1,18 +1,19 @@
 """End-to-end tests for the vulnerability and resilience assessment (VRA).
 
 Everything goes through the FastAPI app and a real database: CSV uploads,
-the climate-derived hazard refresh from ``district_climate``, scoring runs,
-and the assessment, map, drill-down and coverage reads. The database is a
-SQLite file per test (with the two PostGIS display functions registered as
-pass-throughs, as in ``test_risk_map``), or a migrated PostgreSQL/PostGIS
-database when ``CHART_E2E_DATABASE_URL`` is set.
+scoring runs with CEEW's method (``ceew-v1``), and the assessment, map,
+matrix, drill-down and coverage reads. The database is a SQLite file per test
+(with the two PostGIS display functions registered as pass-throughs, as in
+``test_risk_map``), or a migrated PostgreSQL/PostGIS database when
+``CHART_E2E_DATABASE_URL`` is set.
 
 The scoring fixture is small enough to check by hand. Five Madhya Pradesh
-divisions hold values 0, 1, 2, 3, 4 steps apart; with five areas the 5th and
-95th percentiles sit at 0.2 and 3.8 steps, so the scores are
-0, 2/9, 1/2, 7/9 and 1 (the ends clipped). Ujjain is missing one month of
-peak temperature, so its hazard has 1 of 2 indicators (< 2/3) and it is left
-unscored as insufficient data.
+divisions; every indicator is min-max scaled across the divisions that have
+it, a constant one scores 1, a component is the sum of its scores scaled
+again, V = (S + 0.001) / (AC + 0.01) and risk = (H + 0.001)(E + 0.001)V,
+scaled again. Ujjain has the least adaptive capacity (AC = 0), so its V is
+about 57 and it ranks first. The regression at the end uploads CEEW's own
+Madhya Pradesh file and requires CHART's run to equal CEEW's workbook.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import io
 import json
 import os
 from collections.abc import Iterator
-from datetime import date, datetime, timezone
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -41,14 +42,8 @@ from chart.shared.db.models import (
     DepartmentOwnership,
     AdminUnit,
     AppGeography,
-    ClimateRun,
     CountryGeoConfig,
-    DataLabel,
-    DataSource,
-    DistrictClimate,
-    DistrictClimateDay,
     Geography,
-    Provenance,
     VraIndicator,
     VraIndicatorValue,
     VraIngestion,
@@ -60,8 +55,7 @@ MP = "geo-in-madhya-pradesh"
 KE = "geo-ke"
 DIVISIONS = ("bhopal", "indore", "rewa", "sagar", "ujjain")
 COUNTIES = ("kajiado", "narok", "turkana")
-WINDOW = [date(2025 + (6 + i) // 12, (6 + i) % 12 + 1, 1) for i in range(12)]
-VINTAGE_12M = "2025-07/2026-06"
+DATA = Path(__file__).resolve().parents[2] / "pipelines" / "vra" / "data" / "mp-ceew"
 
 
 def division(code: str) -> str:
@@ -231,20 +225,25 @@ def _row(area, indicator, value, vintage="2011", source="Census of India 2011"):
 
 
 def _fixture_rows() -> list[tuple]:
+    """Hand-checkable values; see the module docstring for the method."""
     rows = []
     for step, area in enumerate(DIVISIONS):
         rows += [
+            _row(area, "haz.flood_events", (0, 1, 2, 4, 3)[step], "1970-2024", "EM-DAT"),
+            # The same everywhere: a constant indicator scores 1.
+            _row(area, "haz.heat_index_days", 40, "2015-2024", "IMDAA"),
             _row(area, "exp.population_density", 100 * (step + 1)),
-            _row(area, "sens.child_0_6_share", 10 * (step + 1)),
-            _row(area, "sens.anaemia_women", 10 * (step + 1), "2019-21", "NFHS-5"),
+            _row(area, "sens.disability_share", step + 1),
+            # More schooling is more capacity: scored as it is.
             _row(area, "ac.women_10yr_schooling", 50 - 10 * step, "2019-21", "NFHS-5"),
-            # Identical everywhere: no spread, so it cannot be scored.
-            _row(area, "sens.elderly_share", 7),
-        ]
-    # Only two areas: too few to set bounds.
+            # A higher delivery cost is less capacity: flipped.
+            _row(area, "ac.oop_delivery_public", (1000, 2000, 3000, 5000, 5000)[step],
+                 "2019-21", "NFHS-5"),
+        ]  # fmt: skip
+    # Only two areas have it; the others add nothing to their sensitivity sum.
     rows += [
-        _row("bhopal", "exp.workers_share", 40),
-        _row("indore", "exp.workers_share", 45),
+        _row("rewa", "sens.slum_population_share", 10),
+        _row("sagar", "sens.slum_population_share", 20),
     ]
     return rows
 
@@ -257,133 +256,78 @@ def _upload(client: TestClient, body: str, geography: str = MP, name="values.csv
     )
 
 
-def _seed_climate(factory) -> None:
-    """Twelve observed ERA5 months for the divisions, plus decoys to ignore."""
-
-    with factory() as session:
-        source = DataSource(name="Copernicus ERA5 single levels", kind="reanalysis")
-        session.add(source)
-        session.flush()
-
-        def run(label: DataLabel, tag: str) -> ClimateRun:
-            provenance = Provenance(source_uri=f"test://{tag}", input_hash=tag * 8)
-            session.add(provenance)
-            session.flush()
-            row = ClimateRun(
-                data_source_id=source.id,
-                provenance_id=provenance.id,
-                tier="observed",
-                source_name="ERA5",
-                input_hash=tag * 16,
-                data_label=label,
-                generated_at=datetime(2026, 7, 5, tzinfo=timezone.utc),
-            )
-            session.add(row)
-            session.flush()
-            return row
-
-        observed = run(DataLabel.reanalysis, "obs1")
-        sample = run(DataLabel.sample, "smp1")
-        units = {
-            unit.code: unit.id
-            for unit in session.scalars(
-                select(AdminUnit).where(AdminUnit.code.in_(DIVISIONS))
-            )
-        }
-        for step, code in enumerate(DIVISIONS):
-            for month in WINDOW:
-                incomplete = code == "ujjain" and month == date(2026, 1, 1)
-                for variable, value in (
-                    ("heatwave_days", float(step)),
-                    ("tmax_monthly_max_c", 40.0 + step),
-                ):
-                    session.add(
-                        DistrictClimate(
-                            admin_unit_id=units[code],
-                            climate_run_id=observed.id,
-                            period_month=month,
-                            variable=variable,
-                            value=value,
-                            unit="days" if variable == "heatwave_days" else "degC",
-                            observed_days=(
-                                20 if incomplete and variable != "heatwave_days" else 31
-                            ),
-                            expected_days=31,
-                        )
-                    )
-            # A later month of fixture data must never move the window.
-            session.add(
-                DistrictClimate(
-                    admin_unit_id=units[code],
-                    climate_run_id=sample.id,
-                    period_month=date(2026, 7, 1),
-                    variable="heatwave_days",
-                    value=99.0,
-                )
-            )
-        session.commit()
-
-
 def _prepared(as_user, factory) -> TestClient:
     client = as_user(ADMIN)
-    _seed_climate(factory)
     response = _upload(client, _csv(_fixture_rows()))
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "completed"
     return client
 
 
+def _retired_indicator(factory, code: str = "sens.hiv_prevalence") -> None:
+    """An indicator an earlier catalogue listed and this one does not."""
+
+    with factory() as session:
+        session.add(
+            VraIndicator(
+                code=code,
+                component="sensitivity",
+                category="Population health",
+                name="HIV prevalence",
+                unit="%",
+                direction_to_risk=1,
+                route="upload",
+                status="included",
+                rationale="Listed by an earlier catalogue.",
+                catalogue_version="vra-catalogue-old",
+            )
+        )
+        session.commit()
+
+
 # --- catalogue -------------------------------------------------------------
 
-CONTRACT_CODES = {
-    "haz.heatwave_days_12m", "haz.tmax_monthly_max_12m", "haz.flood_events",
-    "haz.drought_events", "haz.extreme_hot_days_change", "haz.very_hot_days_change",
-    "haz.warm_nights_change", "haz.extreme_warm_nights_change", "haz.heat_index_days",
-    "haz.projected_extreme_hot_days", "haz.projected_warm_nights",
-    "haz.extremely_heavy_rain_days", "haz.very_heavy_rain_days", "haz.max_24h_rainfall",
-    "haz.projected_heavy_rain_days", "haz.utci_heat_stress_days",
-    "haz.flood_inundated_area", "haz.cyclone_events",
-    "exp.population_density", "exp.workers_share", "exp.agri_workers_share",
-    "exp.construction_workers_share", "exp.vet_facilities",
-    "sens.child_0_6_share", "sens.elderly_share", "sens.slum_population_share",
-    "sens.women_20_49_share", "sens.adolescent_girls_share", "sens.disability_share",
-    "sens.high_blood_sugar_women", "sens.high_blood_sugar_men", "sens.high_bp_women",
-    "sens.high_bp_men", "sens.anaemia_women", "sens.child_stunting",
-    "sens.child_wasting", "sens.child_underweight", "sens.child_overweight",
-    "sens.infant_mortality", "sens.groundwater_extraction_stage",
-    "sens.flood_susceptibility", "sens.heat_susceptibility",
-    "sens.drought_susceptibility", "sens.roads_flood_susceptibility",
-    "sens.forest_cover_change", "sens.green_space_per_person", "sens.malaria_incidence",
-    "sens.hiv_prevalence", "sens.cyclone_susceptibility",
-    "ac.women_10yr_schooling", "ac.men_10yr_schooling", "ac.full_vaccination",
-    "ac.health_insurance", "ac.oop_delivery_public", "ac.improved_water_source",
-    "ac.improved_sanitation", "ac.clean_cooking_fuel", "ac.vehicle_ownership",
-    "ac.destitute_households", "ac.phone_internet_access",
-    "ac.health_facilities_per_100k", "ac.health_workforce_gap", "ac.school_tap_water",
-    "ac.school_toilet_water", "ac.heat_illness_surveillance", "ac.heat_action_plan",
-    "ac.road_density", "ac.multidimensional_poverty", "ctx.dmhp_coverage",
-    "ctx.state_health_adaptation_plan", "ac.sentinel_hospitals", "ac.one_health_units",
-}  # fmt: skip
+
+def _catalogue_file() -> list[dict]:
+    path = Path(__file__).resolve().parents[1] / "chart" / "vra" / "catalogue.json"
+    return json.loads(path.read_text())["indicators"]
 
 
-def test_catalogue_lists_every_contract_indicator(as_user) -> None:
+def test_catalogue_lists_ceews_indicators(as_user) -> None:
     response = as_user(PLANNER).get("/vra/indicators")
 
     assert response.status_code == 200
     items = {item["code"]: item for item in response.json()["items"]}
-    assert set(items) == CONTRACT_CODES
-    assert items["haz.heatwave_days_12m"]["route"] == "computed"
+    listed = _catalogue_file()
+    assert set(items) == {i["code"] for i in listed}
+    assert len(items) == 55
+    # One CHART code per CEEW code, every one of CEEW's four tabs.
+    assert len({i["ceew_ref"] for i in listed}) == 55
+    counts = {
+        c: sum(i["component"] == c for i in items.values())
+        for c in ("hazard", "exposure", "sensitivity", "adaptive_capacity")
+    }
+    assert counts == {
+        "hazard": 11,
+        "exposure": 5,
+        "sensitivity": 18,
+        "adaptive_capacity": 21,
+    }
+    # Directions follow CEEW's Direct/Inverse: +1 means more of it is more risk.
     assert items["ac.women_10yr_schooling"]["direction_to_risk"] == -1
     assert items["ac.oop_delivery_public"]["direction_to_risk"] == 1
     assert items["sens.green_space_per_person"]["direction_to_risk"] == -1
-    assert items["ctx.dmhp_coverage"]["status"] == "context"
-    assert items["haz.cyclone_events"]["status"] == "dropped"
-    assert items["sens.malaria_incidence"]["route"] == "manual"
-    assert all(item["rationale"] for item in items.values())
+    assert items["haz.extreme_hot_days_change"]["direction_to_risk"] == 1
+    assert {i["status"] for i in items.values()} == {"included"}
+    assert {i["route"] for i in items.values()} == {"upload"}
+    assert all(item["rationale"] and item["uploadable"] for item in items.values())
 
 
-def test_startup_sync_is_idempotent_and_restores_edits(as_user, factory) -> None:
+def test_startup_sync_is_idempotent_restores_edits_and_retires_old_codes(
+    as_user, factory
+) -> None:
     restore_deployed_models(session_factory=factory)
+    _retired_indicator(factory)
     with factory() as session:
         row = session.scalar(
             select(VraIndicator).where(VraIndicator.code == "exp.population_density")
@@ -393,17 +337,50 @@ def test_startup_sync_is_idempotent_and_restores_edits(as_user, factory) -> None
     restore_deployed_models(session_factory=factory)
 
     with factory() as session:
-        assert session.scalar(select(func.count()).select_from(VraIndicator)) == 72
+        assert session.scalar(select(func.count()).select_from(VraIndicator)) == 56
         row = session.scalar(
             select(VraIndicator).where(VraIndicator.code == "exp.population_density")
         )
-        assert row.name == "Population density"
+        assert row.name.startswith("Population density")
+        retired = session.scalar(
+            select(VraIndicator).where(VraIndicator.code == "sens.hiv_prevalence")
+        )
+        assert retired.status == "dropped"
+        unit_id = session.scalar(select(AdminUnit.id).where(AdminUnit.code == "bhopal"))
+        # A value stored before it was retired is kept but never scored.
+        session.add(
+            VraIndicatorValue(
+                indicator_id=retired.id,
+                admin_unit_id=unit_id,
+                vintage="2011",
+                value=1.0,
+                method="observed",
+                quality_flags={},
+            )
+        )
+        session.commit()
+
+    client = _prepared(as_user, factory)
+    client.post(f"/vra/{MP}/runs")
+    with factory() as session:
+        run = session.scalar(select(VraRun))
+    assert "sens.hiv_prevalence" not in run.params["scored_indicators"]
+    assert "sens.hiv_prevalence" not in run.params["bounds"]
+    # Retired codes stay in the database for old values, but are no longer
+    # listed, offered for upload or counted in coverage.
+    items = {i["code"] for i in client.get("/vra/indicators").json()["items"]}
+    assert "sens.hiv_prevalence" not in items and len(items) == 55
+    coverage = client.get(f"/vra/{MP}/coverage").json()["indicators"]
+    assert "sens.hiv_prevalence" not in {i["code"] for i in coverage}
 
 
 # --- uploads ---------------------------------------------------------------
 
 
 def test_upload_accepts_valid_rows_and_rejects_each_bad_row(as_user, factory) -> None:
+    restore_deployed_models(session_factory=factory)
+    _retired_indicator(factory)
+    restore_deployed_models(session_factory=factory)
     client = as_user(ADMIN)
     body = _csv(
         [
@@ -411,14 +388,13 @@ def test_upload_accepts_valid_rows_and_rejects_each_bad_row(as_user, factory) ->
             _row("atlantis", "exp.population_density", 1),  # 3
             _row("kajiado", "exp.population_density", 1),  # 4: a Kenyan county
             _row("bhopal", "exp.nope", 1),  # 5
-            _row("bhopal", "haz.heatwave_days_12m", 1),  # 6: computed
-            _row("bhopal", "sens.hiv_prevalence", 1),  # 7: dropped
-            _row("bhopal", "sens.child_0_6_share", "abc"),  # 8
-            _row("bhopal", "sens.child_0_6_share", 150),  # 9: not a percentage
-            _row("bhopal", "sens.child_0_6_share", 12, vintage=""),  # 10
-            _row("bhopal", "exp.population_density", 260),  # 11: duplicate
-            _row("indore", "sens.child_0_6_share", ""),  # 12: blank, skipped
-            _row("INDORE", "sens.child_0_6_share", 14.5),  # 13
+            _row("bhopal", "sens.hiv_prevalence", 1),  # 6: retired, so dropped
+            _row("bhopal", "sens.disability_share", "abc"),  # 7
+            _row("bhopal", "sens.disability_share", 150),  # 8: not a percentage
+            _row("bhopal", "sens.disability_share", 12, vintage=""),  # 9
+            _row("bhopal", "exp.population_density", 260),  # 10: duplicate
+            _row("indore", "sens.disability_share", ""),  # 11: blank, skipped
+            _row("INDORE", "sens.disability_share", 14.5),  # 12
         ]
     )
 
@@ -429,18 +405,17 @@ def test_upload_accepts_valid_rows_and_rejects_each_bad_row(as_user, factory) ->
     assert (result["status"], result["rows_accepted"], result["rows_rejected"]) == (
         "completed",
         2,
-        9,
+        8,
     )
     reasons = {item["row"]: item["reason"] for item in result["rejections"]}
-    assert sorted(reasons) == [3, 4, 5, 6, 7, 8, 9, 10, 11]
+    assert sorted(reasons) == [3, 4, 5, 6, 7, 8, 9, 10]
     assert "not an area of this frame" in reasons[4]
     assert "not in the catalogue" in reasons[5]
-    assert "computed by CHART" in reasons[6]
-    assert "dropped" in reasons[7]
-    assert "not a number" in reasons[8]
-    assert "0-100" in reasons[9]
-    assert reasons[10] == "vintage is required"
-    assert "duplicate" in reasons[11]
+    assert "dropped" in reasons[6]
+    assert "not a number" in reasons[7]
+    assert "0-100" in reasons[8]
+    assert reasons[9] == "vintage is required"
+    assert "duplicate" in reasons[10]
 
     with factory() as session:
         stored = {
@@ -525,6 +500,7 @@ def test_template_lists_every_area_and_hand_entered_indicator(as_user) -> None:
         "expected_values",
         "example_value",
     ]
+    assert len(expected) == 55
     assert len(rows) == len(DIVISIONS) * len(expected)
     assert rows[0]["area_code"] == "bhopal"
     assert rows[0]["indicator_code"] == expected[0]
@@ -534,36 +510,24 @@ def test_template_lists_every_area_and_hand_entered_indicator(as_user) -> None:
     )
 
 
-# --- computed hazard -------------------------------------------------------
-
-
-def test_run_computes_hazard_from_the_latest_twelve_complete_months(
-    as_user, factory
-) -> None:
-    client = as_user(ADMIN)
-    _seed_climate(factory)
-
-    assert client.post(f"/vra/{MP}/runs").status_code == 200
-
-    with factory() as session:
-        rows = session.execute(
-            select(VraIndicator.code, AdminUnit.code, VraIndicatorValue)
-            .join(VraIndicator, VraIndicator.id == VraIndicatorValue.indicator_id)
-            .join(AdminUnit, AdminUnit.id == VraIndicatorValue.admin_unit_id)
-        ).all()
-    values = {(code, area): row for code, area, row in rows}
-    heat = values[("haz.heatwave_days_12m", "sagar")]
-    # Sagar: 3 heatwave days in each of the 12 months; the sample July is ignored.
-    assert (heat.value, heat.vintage, heat.method) == (36.0, VINTAGE_12M, "computed")
-    assert heat.quality_flags["months"] == 12
-    assert heat.climate_run_id is not None
-    assert values[("haz.tmax_monthly_max_12m", "rewa")].value == pytest.approx(42.0)
-    # Ujjain's January is incomplete, so it has no 12-month peak temperature.
-    assert ("haz.tmax_monthly_max_12m", "ujjain") not in values
-    assert values[("haz.heatwave_days_12m", "ujjain")].value == 48.0
-
-
 # --- scoring ---------------------------------------------------------------
+
+#: Hand-worked from the fixture (module docstring): component scores per area.
+H = {"bhopal": 0.0, "indore": 0.25, "rewa": 0.5, "sagar": 1.0, "ujjain": 0.75}
+E = {"bhopal": 0.0, "indore": 0.25, "rewa": 0.5, "sagar": 0.75, "ujjain": 1.0}
+# Sensitivity sums 0, .25, .5 + 0, .75 + 1, 1 (slum only in rewa and sagar),
+# scaled by the largest, 1.75.
+S = {"bhopal": 0.0, "indore": 1 / 7, "rewa": 2 / 7, "sagar": 1.0, "ujjain": 4 / 7}
+# Capacity sums: schooling 1, .75, .5, .25, 0 plus delivery cost flipped
+# 1, .75, .5, 0, 0; scaled by the largest, 2.
+AC = {"bhopal": 1.0, "indore": 0.75, "rewa": 0.5, "sagar": 0.125, "ujjain": 0.0}
+
+
+def _hand_risk() -> dict[str, float]:
+    ratio = {k: (S[k] + 0.001) / (AC[k] + 0.01) for k in H}
+    raw = {k: (H[k] + 0.001) * (E[k] + 0.001) * ratio[k] for k in H}
+    lo, hi = min(raw.values()), max(raw.values())
+    return {k: (v - lo) / (hi - lo) for k, v in raw.items()}
 
 
 def test_run_scores_the_hand_checked_fixture(as_user, factory) -> None:
@@ -580,87 +544,55 @@ def test_run_scores_the_hand_checked_fixture(as_user, factory) -> None:
     )
     run = body["run"]
     assert (run["method_version"], run["weights"], run["area_count"]) == (
-        "vra-v1",
+        "ceew-v1",
         "equal",
         5,
     )
-    # heatwave, tmax, density, child 0-6, anaemia, schooling. Elderly (no
-    # spread) and workers (two areas) are excluded.
-    assert run["indicator_count"] == 6
+    # flood, heat index, density, disability, slum, schooling, delivery cost.
+    assert run["indicator_count"] == 7
 
     areas = {area["code"]: area for area in body["areas"]}
-    assert [a["code"] for a in body["areas"]] == [
-        "sagar",
-        "rewa",
-        "indore",
-        "bhopal",
-        "ujjain",
-    ]
-    two_ninths, seven_ninths = 2 / 9, 7 / 9
-    # Peak temperature over four areas: bounds 40.15 and 42.85.
-    hazard = {
-        "bhopal": 0.0,
-        "indore": (two_ninths + 0.85 / 2.7) / 2,
-        "rewa": (0.5 + 1.85 / 2.7) / 2,
-        "sagar": (seven_ninths + 1.0) / 2,
-    }
-    scaled = {"bhopal": 0.0, "indore": two_ninths, "rewa": 0.5, "sagar": seven_ninths}
-    for code in hazard:
+    order = ["ujjain", "sagar", "rewa", "indore", "bhopal"]
+    assert [a["code"] for a in body["areas"]] == order
+    risk = _hand_risk()
+    for code in H:
         components = areas[code]["components"]
-        assert components["hazard"] == pytest.approx(hazard[code])
-        assert components["exposure"] == pytest.approx(scaled[code])
-        assert components["sensitivity"] == pytest.approx(scaled[code])
-        # More schooling, more capacity: bhopal (50%) has the most.
-        assert components["adaptive_capacity"] == pytest.approx(1 - scaled[code])
-        assert components["vulnerability"] == pytest.approx(scaled[code])
-        expected_risk = (max(hazard[code], 0.01) * max(scaled[code], 0.01) ** 2) ** (
-            1 / 3
-        )
-        assert areas[code]["risk"] == pytest.approx(expected_risk)
-
-    assert areas["bhopal"]["risk"] == pytest.approx(0.01)  # floored at 0.01
-    assert [areas[c]["rank"] for c in ("sagar", "rewa", "indore", "bhopal")] == [
-        1,
-        2,
-        3,
-        4,
-    ]
-    assert [areas[c]["risk_class"] for c in ("sagar", "rewa", "indore", "bhopal")] == [
+        assert components["hazard"] == pytest.approx(H[code])
+        assert components["exposure"] == pytest.approx(E[code])
+        assert components["sensitivity"] == pytest.approx(S[code])
+        assert components["adaptive_capacity"] == pytest.approx(AC[code])
+        assert areas[code]["risk"] == pytest.approx(risk[code])
+    # Ujjain has the least capacity: its ratio is (4/7 + .001) / .01, about 57.
+    assert areas["ujjain"]["components"]["vulnerability"] == pytest.approx(1.0)
+    assert areas["bhopal"]["components"]["vulnerability"] == pytest.approx(0.0)
+    assert (areas["ujjain"]["risk"], areas["bhopal"]["risk"]) == pytest.approx((1, 0))
+    assert [areas[c]["rank"] for c in order] == [1, 2, 3, 4, 5]
+    # Five quantile classes: one division each.
+    assert [areas[c]["risk_class"] for c in order] == [
         "very_high",
         "high",
         "moderate",
         "low",
+        "very_low",
     ]
-    risks = sorted(areas[c]["risk"] for c in hazard)
+    # The lowest risk in each class above the bottom one, lowest first.
     assert run["class_breaks"] == pytest.approx(
-        [
-            risks[0] + 0.75 * (risks[1] - risks[0]),
-            (risks[1] + risks[2]) / 2,
-            risks[2] + 0.25 * (risks[3] - risks[2]),
-        ]
+        [risk["indore"], risk["rewa"], risk["sagar"], risk["ujjain"]]
     )
-
-    ujjain = areas["ujjain"]
-    assert (ujjain["risk"], ujjain["rank"], ujjain["risk_class"]) == (None, None, None)
-    assert ujjain["missing_reason"] == "insufficient_data"
-    assert ujjain["components"]["hazard"] is None
-    assert ujjain["coverage"] == {
-        "hazard": 0.5,
+    # Missing adds nothing: bhopal has one of the two sensitivity indicators.
+    assert areas["bhopal"]["coverage"] == {
+        "hazard": 1.0,
         "exposure": 1.0,
-        "sensitivity": 1.0,
+        "sensitivity": 0.5,
         "adaptive_capacity": 1.0,
     }
-    # Largest contribution first: density and schooling are their component's
-    # only indicator (weight 1); anaemia and child 0-6 share sensitivity.
-    assert [d["code"] for d in ujjain["drivers"]] == [
-        "ac.women_10yr_schooling",
-        "exp.population_density",
-        "sens.anaemia_women",
-    ]
+    # Drivers point towards risk: low capacity scores count, highest first.
     assert [d["code"] for d in areas["sagar"]["drivers"]] == [
-        "haz.tmax_monthly_max_12m"
+        "ac.oop_delivery_public",
+        "haz.flood_events",
+        "haz.heat_index_days",
     ]
-    assert areas["sagar"]["drivers"][0]["normalised"] == pytest.approx(1.0)
+    assert areas["sagar"]["drivers"][0]["normalised"] == pytest.approx(0.0)
 
     with factory() as session:
         stored = session.scalar(select(VraRun))
@@ -668,10 +600,12 @@ def test_run_scores_the_hand_checked_fixture(as_user, factory) -> None:
     assert (
         bounds["exp.population_density"]["lo"],
         bounds["exp.population_density"]["hi"],
-    ) == pytest.approx((120.0, 480.0))
-    assert bounds["sens.elderly_share"]["excluded_reason"] == "no_spread"
-    assert bounds["exp.workers_share"]["excluded_reason"] == "too_few_areas"
-    assert bounds["haz.flood_events"]["excluded_reason"] == "no_data"
+    ) == pytest.approx((100.0, 500.0))
+    assert bounds["haz.drought_events"]["excluded_reason"] == "no_data"
+    # The workbook's unscaled columns are kept with the run.
+    raw = stored.params["raw"]["ujjain"]
+    assert raw["vulnerability"] == pytest.approx((4 / 7 + 0.001) / 0.01)
+    assert raw["risk"] == pytest.approx(0.751 * 1.001 * (4 / 7 + 0.001) / 0.01)
 
 
 def test_area_drill_down_explains_every_indicator(as_user, factory) -> None:
@@ -682,35 +616,87 @@ def test_area_drill_down_explains_every_indicator(as_user, factory) -> None:
 
     assert response.status_code == 200
     body = response.json()
-    assert body["area"]["rank"] == 1
+    assert body["area"]["rank"] == 2
     indicators = {item["code"]: item for item in body["indicators"]}
+    assert len(indicators) == 55
+
+    density = indicators["exp.population_density"]
+    assert density["raw"] == 400.0 and density["vintage"] == "2011"
+    assert density["normalised"] == pytest.approx(0.75)
+    assert (density["weight"], density["contribution"]) == pytest.approx((1.0, 0.75))
+    assert density["source_name"] == "Census of India 2011"
+    assert density["method"] == "observed"
+    # Capacity indicators score towards capacity: 20% schooling is 0.25.
+    schooling = indicators["ac.women_10yr_schooling"]
+    assert (schooling["raw"], schooling["normalised"]) == pytest.approx((20.0, 0.25))
+    cost = indicators["ac.oop_delivery_public"]
+    assert (cost["raw"], cost["normalised"]) == pytest.approx((5000.0, 0.0))
+    heat = indicators["haz.heat_index_days"]
+    assert (heat["raw"], heat["normalised"]) == pytest.approx((40.0, 1.0))
+    drought = indicators["haz.drought_events"]
+    assert (drought["raw"], drought["excluded_reason"]) == (None, "no_data")
+    bhopal = as_user(PLANNER).get(f"/vra/{MP}/areas/{division('bhopal')}").json()
+    slum = next(
+        i for i in bhopal["indicators"] if i["code"] == "sens.slum_population_share"
+    )
+    assert (slum["raw"], slum["normalised"], slum["excluded_reason"]) == (
+        None,
+        None,
+        "missing",
+    )
+
+    other = client.get(f"/vra/{MP}/areas/{KE}-kajiado")
+    assert (other.status_code, other.json()["error"]) == (404, "VRA_AREA_NOT_FOUND")
+
+
+def test_matrix_lists_every_area_against_every_indicator(as_user, factory) -> None:
+    client = _prepared(as_user, factory)
+    # Before a run: uploaded values, unscored.
+    before = as_user(PLANNER).get(f"/vra/{MP}/matrix")
+    assert before.status_code == 200, before.text
+    assert before.json()["run"] is None
+    sagar = next(
+        a for a in before.json()["areas"] if a["geography_id"] == division("sagar")
+    )
+    assert sagar["values"]["exp.population_density"] == {
+        "raw": 400.0,
+        "normalised": None,
+        "vintage": "2011",
+    }
+
+    # as_user switches the caller for every client, so run as the admin again.
+    assert as_user(ADMIN).post(f"/vra/{MP}/runs").status_code == 200
+    body = as_user(PLANNER).get(f"/vra/{MP}/matrix").json()
+
     included = [
         i
         for i in client.get("/vra/indicators").json()["items"]
         if i["status"] == "included"
     ]
-    assert len(indicators) == len(included)
+    columns = {i["code"]: i for i in body["indicators"]}
+    assert list(columns) == [i["code"] for i in included]
+    assert columns["exp.population_density"]["category"] == "Demography"
+    assert columns["haz.drought_events"]["excluded_reason"] == "no_data"
+    assert columns["exp.population_density"]["excluded_reason"] is None
 
-    density = indicators["exp.population_density"]
-    assert density["raw"] == 400.0 and density["vintage"] == "2011"
-    assert density["normalised"] == pytest.approx(7 / 9)
-    assert (density["weight"], density["contribution"]) == pytest.approx((1.0, 7 / 9))
-    assert density["source_name"] == "Census of India 2011"
-    assert density["method"] == "observed"
-    schooling = indicators["ac.women_10yr_schooling"]
-    # 20% schooling: direction -1 flips 2/9 to 7/9 towards risk.
-    assert (schooling["raw"], schooling["normalised"]) == pytest.approx((20.0, 7 / 9))
-    heat = indicators["haz.heatwave_days_12m"]
-    assert (heat["method"], heat["vintage"]) == ("computed", VINTAGE_12M)
-    assert heat["quality_flags"]["variable"] == "heatwave_days"
-    assert indicators["sens.elderly_share"]["excluded_reason"] == "no_spread"
-    assert indicators["sens.elderly_share"]["raw"] == 7.0
-    assert indicators["exp.workers_share"]["excluded_reason"] == "too_few_areas"
-    flood = indicators["haz.flood_events"]
-    assert (flood["raw"], flood["excluded_reason"]) == (None, "no_data")
+    assessment = as_user(PLANNER).get(f"/vra/{MP}/assessment").json()
+    assert [a["geography_id"] for a in body["areas"]] == [
+        a["geography_id"] for a in assessment["areas"]
+    ]
+    top = body["areas"][0]
+    assert top["geography_id"] == division("ujjain") and top["rank"] == 1
+    assert top["components"] == assessment["areas"][0]["components"]
+    density = top["values"]["exp.population_density"]
+    assert (density["raw"], density["vintage"]) == (500.0, "2011")
+    assert density["normalised"] == pytest.approx(1.0)
+    # Missing stays missing: no cell, never a zero.
+    assert "sens.slum_population_share" not in top["values"]
 
-    other = client.get(f"/vra/{MP}/areas/{KE}-kajiado")
-    assert (other.status_code, other.json()["error"]) == (404, "VRA_AREA_NOT_FOUND")
+    # A division reader sees only their own row.
+    reader = as_user(member("rewa", "planning_lead", ["/india/madhya-pradesh/rewa"]))
+    rows = reader.get(f"/vra/{MP}/matrix").json()["areas"]
+    assert [a["geography_id"] for a in rows] == [division("rewa")]
+    assert as_user(PLANNER).get("/vra/geo-unknown/matrix").status_code == 404
 
 
 def test_map_shades_areas_by_risk_with_reasons(as_user, factory) -> None:
@@ -728,16 +714,16 @@ def test_map_shades_areas_by_risk_with_reasons(as_user, factory) -> None:
         "vra_risk",
         "score",
     )
-    assert len(body["bounds"]) == 4
     areas = {area["code"]: area for area in body["areas"]}
     assert set(areas) == set(DIVISIONS)
     risks = {area["code"]: area["risk"] for area in assessment["areas"]}
-    assert areas["sagar"]["value_percent"] == pytest.approx(risks["sagar"] * 100)
-    assert areas["sagar"]["geometry"]["type"] in ("Polygon", "MultiPolygon")
-    assert (areas["ujjain"]["value_percent"], areas["ujjain"]["missing_reason"]) == (
-        None,
-        "insufficient_data",
+    for code in DIVISIONS:
+        assert areas[code]["value_percent"] == pytest.approx(risks[code] * 100)
+    assert (areas["ujjain"]["value_percent"], areas["bhopal"]["value_percent"]) == (
+        pytest.approx(100.0),
+        pytest.approx(0.0),
     )
+    assert areas["sagar"]["geometry"]["type"] in ("Polygon", "MultiPolygon")
     # A division is framed on its siblings, as on the dashboard map.
     leaf = as_user(PLANNER).get(f"/vra/{division('rewa')}/map").json()
     assert {a["code"] for a in leaf["areas"]} == set(DIVISIONS)
@@ -844,7 +830,17 @@ def test_kenya_frame_is_isolated_from_madhya_pradesh_values(as_user, factory) ->
     assert body["area_level_label"] == "County"
     assert {area["code"] for area in body["areas"]} == set(COUNTIES)
     assert {area["missing_reason"] for area in body["areas"]} == {"insufficient_data"}
-    assert body["run"]["indicator_count"] == 0
+    assert body["run"]["indicator_count"] == 1
+    # An area with no indicator of a component has no score for it, and no
+    # risk; a single value is a constant series and scores 1.
+    kajiado = next(a for a in body["areas"] if a["code"] == "kajiado")
+    assert kajiado["components"]["exposure"] == pytest.approx(1.0)
+    assert kajiado["components"]["hazard"] is None
+    assert (kajiado["risk"], kajiado["rank"], kajiado["risk_class"]) == (
+        None,
+        None,
+        None,
+    )
 
     # The Madhya Pradesh assessment is untouched by the Kenyan run.
     mp = as_user(ADMIN).get(f"/vra/{MP}/coverage").json()
@@ -857,79 +853,59 @@ def test_kenya_frame_is_isolated_from_madhya_pradesh_values(as_user, factory) ->
 DISTRICTS = {"bhopal": ("raisen", "sehore", "vidisha"), "indore": ("dhar", "khargone", "ratlam")}  # fmt: skip
 
 
+def _seed_district(
+    session, geography_id: int, parent: str, slug: str, name: str, code: str, step: int
+) -> int:
+    place = f"{MP}-district-{slug}"
+    session.add(
+        AppGeography(
+            id=place,
+            country_code="IN",
+            level="district",
+            level_label="District",
+            name=name,
+            parent_id=division(parent),
+            path=f"/india/madhya-pradesh/{parent}/{slug}",
+            sort_order=step,
+        )
+    )
+    session.flush()
+    unit = AdminUnit(
+        geography_id=geography_id,
+        app_geography_id=place,
+        level="district",
+        # CHART's district codes are opaque; uploads use them.
+        code=code,
+        name=name,
+        bbox_west=74.0 + step % 10,
+        bbox_south=23.0,
+        bbox_east=75.0 + step % 10,
+        bbox_north=24.0,
+        boundary=_square(step % 10, session.bind.dialect.name == "postgresql"),
+    )
+    session.add(unit)
+    session.flush()
+    return unit.id
+
+
 def _seed_districts(factory) -> dict[str, int]:
-    """Three districts under each of two divisions, with twelve ERA5 months."""
+    """Three districts under each of two divisions."""
 
     with factory() as session:
         geography_id = session.scalar(select(AdminUnit.geography_id).limit(1))
-        source = DataSource(name="Copernicus ERA5 districts", kind="reanalysis")
-        session.add(source)
-        session.flush()
-        provenance = Provenance(source_uri="test://districts", input_hash="dist" * 8)
-        session.add(provenance)
-        session.flush()
-        run = ClimateRun(
-            data_source_id=source.id,
-            provenance_id=provenance.id,
-            tier="observed",
-            source_name="ERA5",
-            input_hash="dist" * 16,
-            data_label=DataLabel.reanalysis,
-            generated_at=datetime(2026, 7, 5, tzinfo=timezone.utc),
-        )
-        session.add(run)
-        session.flush()
         ids: dict[str, int] = {}
         step = 0
         for parent, codes in DISTRICTS.items():
             for code in codes:
-                place = f"{MP}-district-{code}"
-                session.add(
-                    AppGeography(
-                        id=place,
-                        country_code="IN",
-                        level="district",
-                        level_label="District",
-                        name=code.title(),
-                        parent_id=division(parent),
-                        path=f"/india/madhya-pradesh/{parent}/{code}",
-                        sort_order=step,
-                    )
+                ids[code] = _seed_district(
+                    session,
+                    geography_id,
+                    parent,
+                    code,
+                    code.title(),
+                    f"d{step}{code[:3]}",
+                    step,
                 )
-                session.flush()
-                unit = AdminUnit(
-                    geography_id=geography_id,
-                    app_geography_id=place,
-                    level="district",
-                    # CHART's district codes are opaque; uploads use them.
-                    code=f"d{step}{code[:3]}",
-                    name=code.title(),
-                    bbox_west=74.0 + step,
-                    bbox_south=23.0,
-                    bbox_east=75.0 + step,
-                    bbox_north=24.0,
-                    boundary=_square(step, session.bind.dialect.name == "postgresql"),
-                )
-                session.add(unit)
-                session.flush()
-                ids[code] = unit.id
-                for month in WINDOW:
-                    for variable, value in (
-                        ("heatwave_days", float(step)),
-                        ("tmax_monthly_max_c", 38.0 + step),
-                    ):
-                        session.add(
-                            DistrictClimate(
-                                admin_unit_id=unit.id,
-                                climate_run_id=run.id,
-                                period_month=month,
-                                variable=variable,
-                                value=value,
-                                unit="days" if variable == "heatwave_days" else "degC",
-                                observed_days=31,
-                                expected_days=31,
-                            )
-                        )
                 step += 1
         session.commit()
         return ids
@@ -938,8 +914,8 @@ def _seed_districts(factory) -> dict[str, int]:
 def test_districts_are_compared_across_the_state_and_read_per_division(
     as_user, factory
 ) -> None:
-    """NFHS district values: one upload and one run for the whole state rank
-    every district against every other, not four to eight within a division."""
+    """One upload and one run for the whole state rank every district
+    against every other, not three within a division."""
 
     _seed_districts(factory)
     client = as_user(ADMIN)
@@ -953,6 +929,8 @@ def test_districts_are_compared_across_the_state_and_read_per_division(
     rows = []
     for step, name in enumerate(sorted(codes)):
         rows += [
+            (codes[name], name.title(), "haz.flood_events", step % 4,
+             "1970-2024", "EM-DAT", "https://example.org/emdat", ""),
             (codes[name], name.title(), "exp.population_density", 100 + 40 * step,
              "2011", "Census of India 2011", "https://example.org/census", ""),
             (codes[name], name.title(), "sens.child_stunting", 20 + 3 * step,
@@ -975,7 +953,7 @@ def test_districts_are_compared_across_the_state_and_read_per_division(
         headers={"content-type": "text/csv"},
     )
     assert upload.status_code == 200, upload.text
-    assert upload.json()["rows_accepted"] == 18
+    assert upload.json()["rows_accepted"] == 24
     template = client.get(f"/vra/{MP}/template.csv?level=district").text
     assert all(code in template for code in codes.values())
 
@@ -1000,153 +978,175 @@ def test_districts_are_compared_across_the_state_and_read_per_division(
     assert {a["missing_reason"] for a in state["areas"]} == {"not_assessed"}
 
 
-def test_the_mp_district_dataset_is_a_clean_district_upload() -> None:
-    """The committed NFHS-5 / Census district file: CHART's district codes
-    only, published values within each indicator's rules, nothing invented
-    for Niwari and nothing held back slipping in."""
+# --- CEEW's own workbook ---------------------------------------------------
 
-    from pathlib import Path
+
+def test_ceew_upload_file_is_a_clean_district_upload() -> None:
+    """The committed CEEW file: CHART's 52 district codes, catalogue codes
+    only, values within each indicator's rules, CEEW credited on every row,
+    and the three districts with no CHART boundary left out."""
 
     from chart.vra.service import _value_schemas
 
-    folder = (
-        Path(__file__).resolve().parents[2]
-        / "pipelines"
-        / "vra"
-        / "data"
-        / "mp-districts-v1"
-    )
     districts = {
         row["area_code"]: row["name"]
-        for row in csv.DictReader((folder / "chart_districts.csv").open())
+        for row in csv.DictReader((DATA / "chart_districts.csv").open())
     }
-    rows = list(csv.DictReader((folder / "mp_districts_vra.csv").open()))
+    rows = list(csv.DictReader((DATA / "mp_ceew_vra.csv").open()))
     rules = _value_schemas()
     assert len(districts) == 52
-    assert {row["area_code"] for row in rows} <= set(districts)
-    assert len({row["area_code"] for row in rows}) == 51
-    assert "Niwari" not in {row["area_name"] for row in rows}
-    assert not {"ac.improved_water_source", "ac.improved_sanitation"} & {
-        row["indicator_code"] for row in rows
-    }
+    assert {row["area_code"] for row in rows} == set(districts)
+    assert not {"Maihar", "Mauganj", "Pandhurna"} & {row["area_name"] for row in rows}
     for row in rows:
         value = float(row["value"])
         rule = rules[row["indicator_code"]]
         assert rule.minimum is None or value >= rule.minimum, row
         assert rule.maximum is None or value <= rule.maximum, row
-        assert row["source_url"].startswith("https://"), row
+        assert row["source_name"].startswith("CEEW"), row
+        assert row["notes"].startswith("CEEW "), row
 
 
-# --- hot days against the 1982-2011 baseline -------------------------------
+WORKBOOK = "ceew_vra_workbook_2026-11-24.xlsx"
 
 
-def _seasonal_daily(first_year: int, last_year: int, warming_from: int, shift: float):
-    """A smooth seasonal daily maximum, warmed by ``shift`` from a year on."""
+def _seed_ceew_districts(factory) -> None:
+    """CHART's 52 Madhya Pradesh districts under their divisions."""
 
-    import math
-    from datetime import timedelta
-
-    day = date(first_year, 1, 1)
-    out = {}
-    while day.year <= last_year:
-        base = 32 + 6 * math.sin(2 * math.pi * (day.timetuple().tm_yday - 100) / 365)
-        # A small, repeating day-to-day wobble so percentiles have spread.
-        wobble = ((day.toordinal() * 7919) % 13 - 6) / 3
-        out[day] = base + wobble + (shift if day.year >= warming_from else 0.0)
-        day += timedelta(days=1)
-    return out
-
-
-def test_hot_days_change_counts_days_above_the_areas_own_thresholds() -> None:
-    from chart.vra import hot_days
-
-    steady = _seasonal_daily(1982, 2024, 9999, 0.0)
-    warmed = _seasonal_daily(1982, 2024, 2015, 2.0)
-    still = hot_days.hot_days_change(steady, 90)
-    hotter = hot_days.hot_days_change(warmed, 90)
-    assert still is not None and hotter is not None
-    # About a tenth of baseline days are above the 90th (fewer here: the
-    # synthetic wobble repeats exact values, and ties are not "above").
-    assert 25 <= still["baseline_days_per_year"] <= 40
-    assert abs(still["value"]) < 3
-    # Two degrees warmer since 2015: many more hot days a year.
-    assert hotter["value"] > 50
-    assert hotter["baseline_years"] == 30 and hotter["recent_years"] == 10
-    # Stricter threshold, fewer days.
-    assert hot_days.hot_days_change(warmed, 95)["baseline_days_per_year"] < (
-        hotter["baseline_days_per_year"]
-    )
-    # Without most of the baseline there is no value, not one from less.
-    short = {day: value for day, value in warmed.items() if day.year >= 2006}
-    assert hot_days.hot_days_change(short, 90) is None
-
-
-def test_a_run_stores_hot_day_change_from_the_daily_maxima(as_user, factory) -> None:
-    from sqlalchemy import insert
-
-    client = _prepared(as_user, factory)
+    districts = list(csv.DictReader((DATA / "chart_districts.csv").open()))
     with factory() as session:
-        units = {
-            unit.code: unit.id
-            for unit in session.scalars(
-                select(AdminUnit).where(AdminUnit.code.in_(("bhopal", "indore")))
-            )
-        }
-        source = DataSource(name="Copernicus ERA5 daily", kind="reanalysis")
-        session.add(source)
-        session.flush()
-        provenance = Provenance(source_uri="test://daily", input_hash="day1" * 8)
-        session.add(provenance)
-        session.flush()
-        run = ClimateRun(
-            data_source_id=source.id,
-            provenance_id=provenance.id,
-            tier="observed",
-            source_name="ERA5",
-            input_hash="day1" * 16,
-            data_label=DataLabel.reanalysis,
-            generated_at=datetime(2026, 7, 5, tzinfo=timezone.utc),
-        )
-        session.add(run)
-        session.flush()
-        for code, shift in (("bhopal", 2.0), ("indore", 0.0)):
-            series = _seasonal_daily(1982, 2024, 2015, shift)
-            session.execute(
-                insert(DistrictClimateDay),
-                [
-                    {
-                        "admin_unit_id": units[code],
-                        "climate_run_id": run.id,
-                        "period_date": day,
-                        "variable": "tmax_c",
-                        "value": value,
-                        "unit": "degC",
-                    }
-                    for day, value in series.items()
-                ],
+        geography_id = session.scalar(select(AdminUnit.geography_id).limit(1))
+        for step, row in enumerate(districts):
+            slug = row["geography_id"].removeprefix(f"{MP}-district-")
+            parent = row["division_geography_id"].removeprefix(f"{MP}-division-")
+            if session.get(AppGeography, division(parent)) is None:
+                session.add(
+                    AppGeography(
+                        id=division(parent),
+                        country_code="IN",
+                        level="geo_level_1",
+                        level_label="Division",
+                        name=parent.title(),
+                        parent_id=MP,
+                        path=f"/india/madhya-pradesh/{parent}",
+                        sort_order=99,
+                    )
+                )
+                session.flush()
+            _seed_district(
+                session,
+                geography_id,
+                parent,
+                slug,
+                row["name"],
+                row["area_code"],
+                step,
             )
         session.commit()
 
-    assert client.post(f"/vra/{MP}/runs").status_code == 200
+
+def _assert_equals_ceews_composite(areas: list[dict], factory) -> None:
+    """Components, risk and rank equal expected.csv (CEEW's own formulas,
+    recalculated for the same 52 districts), and the stored run keeps the
+    unscaled vulnerability ratio and risk index."""
+
+    got = {area["code"]: area for area in areas}
+    expected = list(csv.DictReader((DATA / "expected.csv").open()))
+    assert len(expected) == 52 and set(got) == {row["area_code"] for row in expected}
+    for row in expected:
+        area = got[row["area_code"]]
+        for component in ("hazard", "exposure", "sensitivity", "adaptive_capacity"):
+            assert area["components"][component] == pytest.approx(
+                float(row[component]), abs=1e-9
+            ), (row["area_name"], component)
+        assert area["risk"] == pytest.approx(float(row["risk"]), abs=1e-9), row
+        assert area["rank"] == int(float(row["rank"])), row["area_name"]
     with factory() as session:
-        stored = {
-            (indicator.code, value.admin_unit_id): value
-            for value, indicator in session.execute(
-                select(VraIndicatorValue, VraIndicator).join(
-                    VraIndicator, VraIndicator.id == VraIndicatorValue.indicator_id
-                )
-            )
-            if indicator.code.endswith("hot_days_change")
-        }
-    warmed = stored[("haz.very_hot_days_change", units["bhopal"])]
-    steady = stored[("haz.very_hot_days_change", units["indore"])]
-    assert warmed.vintage == "2015-2024 vs 1982-2011"
-    assert warmed.value > 50 and abs(steady.value) < 3
-    assert warmed.method == "computed"
-    assert warmed.quality_flags["baseline_years"] == 30
-    assert ("haz.extreme_hot_days_change", units["bhopal"]) in stored
-    # Divisions without a long enough daily record get no value at all.
-    assert len({unit for _, unit in stored}) == 2
+        stored = session.scalar(select(VraRun).order_by(VraRun.id.desc()))
+    for row in expected:
+        raw = stored.params["raw"][row["area_code"]]
+        assert raw["vulnerability"] == pytest.approx(
+            float(row["vulnerability_ratio"]), rel=1e-9
+        )
+        assert raw["risk"] == pytest.approx(float(row["risk_index"]), rel=1e-9)
+
+
+def test_a_state_run_on_ceews_file_equals_ceews_workbook(as_user, factory) -> None:
+    """Regression: CEEW's Madhya Pradesh file, uploaded and run at district
+    level, gives the components, risk and rank CEEW's workbook formulas give."""
+
+    _seed_ceew_districts(factory)
+    client = as_user(ADMIN)
+
+    upload = client.post(
+        f"/vra/{MP}/values?file_name=mp_ceew_vra.csv&level=district",
+        content=(DATA / "mp_ceew_vra.csv").read_bytes(),
+        headers={"content-type": "text/csv"},
+    )
+    assert upload.status_code == 200, upload.text
+    assert upload.json()["rows_rejected"] == 0
+    run = client.post(f"/vra/{MP}/runs?level=district")
+    assert run.status_code == 200, run.text
+    body = run.json()
+    assert body["run"]["method_version"] == "ceew-v1"
+    assert body["run"]["area_count"] == 52
+    _assert_equals_ceews_composite(body["areas"], factory)
+
+
+def test_the_load_command_reads_ceews_workbook_and_reproduces_its_ranks(
+    as_user, factory, monkeypatch, capsys
+) -> None:
+    """``chart-load-vra``: CEEW's workbook, read straight from the .xlsx, gives
+    the committed upload row for row; loading it ingests every value, stores a
+    district-level run equal to CEEW's own composite, and the page reads it.
+    A workbook naming a district CHART does not know is refused whole."""
+
+    from chart.vra import load, workbook
+
+    districts = workbook.load_districts(DATA / "chart_districts.csv")
+    rows = workbook.read_rows(DATA / WORKBOOK, districts, workbook.catalogue_codes())
+    assert rows == list(csv.DictReader((DATA / "mp_ceew_vra.csv").open()))
+    assert len({r["area_code"] for r in rows}) == 52
+
+    _seed_ceew_districts(factory)
+    with factory() as session:
+        result, assessment = load.load_workbook(
+            session,
+            DATA / WORKBOOK,
+            districts_path=DATA / "chart_districts.csv",
+            user_id="loader",
+        )
+        session.commit()
+    assert result.status == "completed", result.rejections[:3]
+    assert (result.rows_accepted, result.rows_rejected) == (len(rows), 0)
+    assert assessment is not None and assessment.run.area_count == 52
+    _assert_equals_ceews_composite([a.model_dump() for a in assessment.areas], factory)
+    with factory() as session:
+        stored = session.scalar(select(VraRun).order_by(VraRun.id.desc()))
+        assert (stored.id, stored.created_by) == (assessment.run.id, "loader")
+    drill = as_user(ADMIN).get(f"/vra/{MP}/matrix")
+    assert drill.status_code == 200, drill.text
+
+    # The command itself: same load again (an update in place), a readable
+    # report, exit code 0.
+    monkeypatch.setattr(load, "get_session_factory", lambda: factory)
+    code = load.main(
+        [
+            str(DATA / WORKBOOK),
+            "--districts",
+            str(DATA / "chart_districts.csv"),
+            "--user",
+            "cli",
+        ]
+    )
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert f"{len(rows)} values accepted, 0 rejected" in out
+    assert "52 areas" in out and " 1  Rajgarh" in out, out
+
+    with pytest.raises(workbook.WorkbookError, match="no CHART match"):
+        workbook.read_rows(DATA / WORKBOOK, {}, workbook.catalogue_codes())
+    with pytest.raises(workbook.WorkbookError, match="missing from the catalogue"):
+        workbook.read_rows(DATA / WORKBOOK, districts, {})
 
 
 def test_a_division_reader_sees_the_state_frame_but_only_their_own_area(
@@ -1192,7 +1192,7 @@ def test_rows_for_another_departments_indicator_group_are_refused(
     body = _csv(
         [
             _row("bhopal", "exp.population_density", 300),
-            _row("bhopal", "exp.workers_share", 40),
+            _row("bhopal", "exp.agri_workers", 40000),
         ]
     )
     result = _upload(as_user(health_officer), body).json()

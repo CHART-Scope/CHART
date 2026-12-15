@@ -8,8 +8,10 @@ import { fixtures as kenyaFixtures } from "./kenya";
  * The vulnerability assessment API as the contract describes it, held in
  * memory: a catalogue, indicator values per area, CSV upload with row-level
  * validation, coverage, and a run that scores a frame's child areas the way
- * the engine does (5th-95th percentile min-max, direction, 2/3 component
- * coverage, LAC = 1 - AC, geometric mean, quartile classes, drivers).
+ * the engine does (CEEW's method: min-max per indicator, constant scores 1,
+ * components as summed scores min-max scaled again, V = (S + 0.001) ÷
+ * (AC + 0.01), risk = (H + 0.001)(E + 0.001)V scaled 0–1, five quantile
+ * classes, drivers).
  *
  * Two frames: Madhya Pradesh state with its ten divisions (square test
  * shapes), and Kenya with its 47 counties (real shapes from the outlook
@@ -23,10 +25,22 @@ type Indicator = {
   name: string;
   unit: string;
   direction_to_risk: 1 | -1;
-  route: "computed" | "upload" | "manual" | "pull";
+  route: "upload" | "manual" | "pull";
   status: "included" | "context" | "dropped";
   rationale: string;
 };
+
+/** Categories interleave in catalogue order, as in the real catalogue
+ * (heat, flood, heat, heat): the table must still show one group each. */
+const CATEGORIES: Record<string, string> = {
+  "haz.extreme_hot_days_change": "extreme_heat",
+  "haz.flood_events": "flood",
+  "haz.very_hot_days_change": "extreme_heat",
+  "haz.heat_index_days": "extreme_heat",
+};
+
+/** Listed, but no area holds a value yet. */
+const NO_DATA = new Set(["haz.heat_index_days"]);
 
 const indicator = (
   code: string,
@@ -39,7 +53,7 @@ const indicator = (
 ): Indicator => ({
   code,
   component,
-  category: component,
+  category: CATEGORIES[code] ?? component,
   name,
   unit,
   direction_to_risk: direction,
@@ -50,35 +64,39 @@ const indicator = (
 
 export const catalogue: Indicator[] = [
   indicator(
+    "haz.extreme_hot_days_change",
+    "hazard",
+    "Change in extreme hot days, 2015–2024 vs 1982–2011",
+    "days/yr",
+    1,
+  ),
+  indicator(
+    "haz.flood_events",
+    "hazard",
+    "Recorded flood events, 1970–2024",
+    "number of events",
+    1,
+  ),
+  indicator(
+    "haz.very_hot_days_change",
+    "hazard",
+    "Change in very hot days, 2015–2024 vs 1982–2011",
+    "days/yr",
+    1,
+  ),
+  indicator(
+    "haz.heat_index_days",
+    "hazard",
+    "Mean daily maximum heat index on heat-stress days",
+    "°C",
+    1,
+  ),
+  // Retired from the catalogue: kept for old values, never uploaded or scored.
+  indicator(
     "haz.heatwave_days_12m",
     "hazard",
     "Heatwave days, last 12 months",
     "days",
-    1,
-    "computed",
-  ),
-  indicator(
-    "haz.tmax_monthly_max_12m",
-    "hazard",
-    "Hottest monthly maximum",
-    "°C",
-    1,
-    "computed",
-  ),
-  indicator("haz.flood_events", "hazard", "Flood events", "events per decade", 1),
-  indicator(
-    "haz.utci_heat_stress_days",
-    "hazard",
-    "UTCI heat stress days",
-    "days",
-    1,
-    "pull",
-  ),
-  indicator(
-    "haz.cyclone_events",
-    "hazard",
-    "Cyclone events",
-    "events",
     1,
     "upload",
     "dropped",
@@ -91,31 +109,31 @@ export const catalogue: Indicator[] = [
     1,
   ),
   indicator(
-    "exp.agri_workers_share",
+    "exp.primary_health_facilities",
     "exposure",
-    "Agricultural workers",
-    "% of workers",
+    "Primary healthcare facilities",
+    "count",
     1,
   ),
   indicator(
-    "sens.child_0_6_share",
+    "sens.young_and_old_share",
     "sensitivity",
-    "Children aged 0–6",
+    "Population aged ≤5 or ≥65 years",
     "% of population",
     1,
   ),
   indicator(
-    "sens.elderly_share",
+    "sens.slum_population_share",
     "sensitivity",
-    "People aged 65+",
-    "% of population",
+    "Slum population",
+    "% of urban population",
     1,
   ),
   indicator(
-    "sens.anaemia_women",
+    "sens.disability_share",
     "sensitivity",
-    "Anaemia in women",
-    "% women 15–49",
+    "Population with disability",
+    "% of population",
     1,
   ),
   indicator(
@@ -129,32 +147,23 @@ export const catalogue: Indicator[] = [
     "ac.health_insurance",
     "adaptive_capacity",
     "Households with health insurance",
-    "%",
+    "% of households",
     -1,
   ),
   indicator(
-    "ac.improved_sanitation",
+    "ac.oop_delivery_public",
     "adaptive_capacity",
-    "Improved sanitation",
-    "%",
-    -1,
+    "Out-of-pocket cost of a delivery in a public facility",
+    "INR",
+    1,
   ),
   indicator(
     "ac.heat_action_plan",
     "adaptive_capacity",
     "Heat action plan in place",
-    "yes = 1",
+    "1 = yes, 0 = no",
     -1,
     "manual",
-  ),
-  indicator(
-    "ctx.state_health_adaptation_plan",
-    "adaptive_capacity",
-    "State health adaptation plan",
-    "yes = 1",
-    -1,
-    "manual",
-    "context",
   ),
 ];
 
@@ -243,7 +252,63 @@ const kenya: Frame = {
   ),
 };
 
-export const frames = { madhyaPradesh, kenya };
+/** Mombasa's six constituencies, tiled over the county's own extent. */
+const MOMBASA_CONSTITUENCIES = [
+  "changamwe",
+  "jomvu",
+  "kisauni",
+  "likoni",
+  "mvita",
+  "nyali",
+];
+const mombasaShape = kenya.areas.find((area) => area.geography_id === "geo-ke-mombasa");
+const mombasaPoints = JSON.stringify(mombasaShape?.geometry.coordinates ?? [])
+  .match(/-?\d+(\.\d+)?/g)
+  ?.map(Number) ?? [39.6, -4.1, 39.8, -3.9];
+const lons = mombasaPoints.filter((_, index) => index % 2 === 0);
+const lats = mombasaPoints.filter((_, index) => index % 2 === 1);
+const mombasaBounds = [
+  Math.min(...lons),
+  Math.min(...lats),
+  Math.max(...lons),
+  Math.max(...lats),
+];
+const mombasa: Frame = {
+  id: "geo-ke-mombasa",
+  name: "Mombasa",
+  path: "/kenya/mombasa",
+  levelLabel: "County",
+  areaLevel: "Constituency",
+  bounds: mombasaBounds,
+  areas: MOMBASA_CONSTITUENCIES.map((code, index) => {
+    const [west, south, east, north] = mombasaBounds;
+    const width = (east - west) / 3;
+    const height = (north - south) / 2;
+    const x = west + (index % 3) * width;
+    const y = south + Math.floor(index / 3) * height;
+    return {
+      geography_id: `geo-ke-constituency-${code}`,
+      admin_unit_id: 900 + index,
+      code,
+      name: title(code),
+      level: "constituency",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [x, y],
+            [x + width * 0.96, y],
+            [x + width * 0.96, y + height * 0.96],
+            [x, y + height * 0.96],
+            [x, y],
+          ],
+        ],
+      },
+    };
+  }),
+};
+
+export const frames = { madhyaPradesh, kenya, mombasa };
 
 /** The places the app sees: India with MP and its divisions, Kenya and its counties. */
 export const vraGeographies = [
@@ -287,6 +352,14 @@ export const vraGeographies = [
     parentId: kenya.id,
     models: [{ outcome: "lbw", modelAreaName: area.name, releaseId: "ke-lbw" }],
   })),
+  ...mombasa.areas.map((area) => ({
+    id: area.geography_id,
+    name: area.name,
+    path: `${mombasa.path}/${area.code}`,
+    levelLabel: "Constituency",
+    parentId: mombasa.id,
+    models: [],
+  })),
 ];
 
 type Value = {
@@ -296,7 +369,7 @@ type Value = {
   vintage: string;
   source_name: string;
   source_url: string | null;
-  method: "computed" | "upload" | "manual";
+  method: "upload" | "manual";
   updated_at: string;
   flags?: Record<string, unknown>;
 };
@@ -306,17 +379,17 @@ function testValue(code: string, index: number, count: number): number {
   const seed = [...code].reduce((sum, char) => sum + char.charCodeAt(0), 0);
   const position = ((index * 7 + seed) % count) / Math.max(count - 1, 1);
   const ranges: Record<string, [number, number]> = {
-    "haz.heatwave_days_12m": [4, 38],
-    "haz.tmax_monthly_max_12m": [38.5, 45.5],
-    "haz.flood_events": [0, 6],
+    "haz.extreme_hot_days_change": [-2, 18],
+    "haz.very_hot_days_change": [-4, 30],
+    "haz.flood_events": [0, 12],
     "exp.population_density": [120, 860],
-    "exp.agri_workers_share": [38, 78],
-    "sens.child_0_6_share": [12, 19],
-    "sens.elderly_share": [4.5, 8.5],
-    "sens.anaemia_women": [42, 68],
+    "exp.primary_health_facilities": [140, 620],
+    "sens.young_and_old_share": [14, 22],
+    "sens.slum_population_share": [8, 34],
+    "sens.disability_share": [1.6, 2.9],
     "ac.women_10yr_schooling": [18, 46],
     "ac.health_insurance": [22, 61],
-    "ac.improved_sanitation": [35, 82],
+    "ac.oop_delivery_public": [800, 2800],
   };
   const [low, high] = ranges[code] ?? [0, 1];
   return Math.round((low + position * (high - low)) * 10) / 10;
@@ -326,7 +399,8 @@ function testValue(code: string, index: number, count: number): number {
 export function seedValues(frame: Frame, options: { skip?: string[] } = {}): Value[] {
   const values: Value[] = [];
   for (const item of catalogue) {
-    if (item.route !== "upload" || item.status !== "included") continue;
+    if (item.route !== "upload" || item.status !== "included" || NO_DATA.has(item.code))
+      continue;
     frame.areas.forEach((area, index) => {
       // One area lacks exposure data, so it cannot be scored.
       if (options.skip?.includes(area.code) && item.component === "exposure") return;
@@ -334,13 +408,18 @@ export function seedValues(frame: Frame, options: { skip?: string[] } = {}): Val
         indicator: item.code,
         area: area.code,
         value: testValue(item.code, index, frame.areas.length),
-        vintage:
-          item.code.startsWith("sens.") || item.code.startsWith("ac.")
-            ? "2019-21"
+        vintage: item.code.startsWith("haz.")
+          ? item.code === "haz.flood_events"
+            ? "1970-2024"
+            : "2015-2024"
+          : item.code.startsWith("ac.")
+            ? "2023-24"
             : "2011",
-        source_name: item.code.startsWith("exp.")
-          ? "Census of India 2011"
-          : "NFHS-5 district fact sheets",
+        source_name: item.code.startsWith("haz.")
+          ? "CEEW VRA workbook (IMDAA)"
+          : item.code.startsWith("exp.")
+            ? "Census of India 2011"
+            : "NFHS district fact sheets",
         source_url: "https://example.org/test-source.csv",
         method: "upload",
         updated_at: "2026-10-20T09:00:00Z",
@@ -363,12 +442,16 @@ export function seedValues(frame: Frame, options: { skip?: string[] } = {}): Val
   return values;
 }
 
-/** Linear-interpolated percentile, as numpy's default. */
-function percentile(sorted: number[], p: number): number {
-  const rank = (sorted.length - 1) * p;
-  const low = Math.floor(rank);
-  const high = Math.ceil(rank);
-  return sorted[low] + (sorted[high] - sorted[low]) * (rank - low);
+const CLASSES = ["very_high", "high", "moderate", "low", "very_low"] as const;
+
+/** Min-max across the areas given; a constant series scores 1. */
+function minMax(values: Map<string, number>): Map<string, number> {
+  const list = [...values.values()];
+  const lo = Math.min(...list);
+  const hi = Math.max(...list);
+  return new Map(
+    [...values].map(([key, value]) => [key, hi === lo ? 1 : (value - lo) / (hi - lo)]),
+  );
 }
 
 type Scored = ReturnType<typeof score>;
@@ -381,93 +464,83 @@ function score(frame: Frame, values: Value[], runId: number) {
     if (!held || held.vintage < value.vintage) latest.set(key, value);
   }
   const included = catalogue.filter((item) => item.status === "included");
-  const bounds = new Map<
-    string,
-    { lo: number; hi: number } | "no_spread" | "too_few"
-  >();
+  // Capacity indicators score towards capacity; the rest towards risk.
+  const flipped = (item: Indicator) =>
+    item.component === "adaptive_capacity"
+      ? item.direction_to_risk === 1
+      : item.direction_to_risk === -1;
+  const scores = new Map<string, Map<string, number>>();
   for (const item of included) {
-    const present = frame.areas
-      .map((area) => latest.get(`${item.code}|${area.code}`)?.value)
-      .filter((value): value is number => value !== undefined)
-      .sort((a, b) => a - b);
-    if (present.length < 3) {
-      bounds.set(item.code, "too_few");
-      continue;
+    const present = new Map<string, number>();
+    for (const area of frame.areas) {
+      const held = latest.get(`${item.code}|${area.code}`);
+      if (held) present.set(area.code, held.value);
     }
-    const lo = percentile(present, 0.05);
-    const hi = percentile(present, 0.95);
-    bounds.set(item.code, hi === lo ? "no_spread" : { lo, hi });
+    if (!present.size) continue;
+    const spread = new Set(present.values()).size > 1;
+    const scaled = minMax(present);
+    scores.set(
+      item.code,
+      flipped(item) && spread
+        ? new Map([...scaled].map(([key, value]) => [key, 1 - value]))
+        : scaled,
+    );
   }
-
   const components = [
     "hazard",
     "exposure",
     "sensitivity",
     "adaptive_capacity",
   ] as const;
-  const usable = (component: string) =>
-    included.filter(
-      (item) =>
-        item.component === component && typeof bounds.get(item.code) === "object",
-    );
+  const sums = Object.fromEntries(
+    components.map((component) => [component, new Map<string, number>()]),
+  ) as Record<(typeof components)[number], Map<string, number>>;
+  for (const component of components)
+    for (const area of frame.areas) {
+      const parts = included.flatMap((item) => {
+        const value = scores.get(item.code)?.get(area.code);
+        return item.component === component && value !== undefined ? [value] : [];
+      });
+      if (parts.length)
+        sums[component].set(
+          area.code,
+          parts.reduce((a, b) => a + b, 0),
+        );
+    }
+  const scaled = Object.fromEntries(
+    components.map((component) => [component, minMax(sums[component])]),
+  ) as Record<(typeof components)[number], Map<string, number>>;
+  const ratio = new Map<string, number>();
+  const index = new Map<string, number>();
+  for (const area of frame.areas) {
+    const [h, e, s, ac] = components.map((c) => scaled[c].get(area.code));
+    if (s === undefined || ac === undefined) continue;
+    const v = (s + 0.001) / (ac + 0.01);
+    ratio.set(area.code, v);
+    if (h !== undefined && e !== undefined)
+      index.set(area.code, (h + 0.001) * (e + 0.001) * v);
+  }
+  const vulnerability = ratio.size ? minMax(ratio) : new Map<string, number>();
+  const riskOf = index.size ? minMax(index) : new Map<string, number>();
 
   const areas = frame.areas.map((area) => {
-    const indicators = included.map((item) => {
+    const componentScores = Object.fromEntries(
+      components.map((c) => [c, scaled[c].get(area.code) ?? null]),
+    ) as Record<(typeof components)[number], number | null>;
+    const coverage = Object.fromEntries(
+      components.map((c) => {
+        const members = included.filter(
+          (item) => item.component === c && scores.has(item.code),
+        );
+        const present = members.filter((item) => scores.get(item.code)?.has(area.code));
+        return [c, members.length ? present.length / members.length : null];
+      }),
+    ) as Record<(typeof components)[number], number | null>;
+    const risk = riskOf.get(area.code) ?? null;
+    const rows = included.map((item) => {
       const held = latest.get(`${item.code}|${area.code}`);
-      const bound = bounds.get(item.code);
-      let normalised: number | null = null;
-      if (held && typeof bound === "object") {
-        const clipped = Math.min(Math.max(held.value, bound.lo), bound.hi);
-        const s = (clipped - bound.lo) / (bound.hi - bound.lo);
-        normalised = item.direction_to_risk === -1 ? 1 - s : s;
-      }
-      return { item, held, normalised, bound };
-    });
-    const componentScores = {} as Record<(typeof components)[number], number | null>;
-    const coverage = {} as Record<(typeof components)[number], number | null>;
-    const weights = new Map<string, number>();
-    for (const component of components) {
-      const candidates = usable(component);
-      const present = indicators.filter(
-        (row) => row.item.component === component && row.normalised !== null,
-      );
-      coverage[component] = candidates.length
-        ? present.length / candidates.length
-        : null;
-      const enough =
-        present.length >= 1 && present.length >= (2 / 3) * candidates.length;
-      if (!enough) {
-        componentScores[component] = null;
-        continue;
-      }
-      const mean =
-        present.reduce((sum, row) => sum + (row.normalised ?? 0), 0) / present.length;
-      for (const row of present) weights.set(row.item.code, 1 / present.length);
-      // Capacity: indicator scores are risk-oriented, so the component is
-      // reported as capacity (higher = better) and enters as its lack.
-      componentScores[component] = component === "adaptive_capacity" ? 1 - mean : mean;
-    }
-    const lac =
-      componentScores.adaptive_capacity === null
-        ? null
-        : 1 - componentScores.adaptive_capacity;
-    const parts = [componentScores.sensitivity, lac].filter(
-      (v): v is number => v !== null,
-    );
-    const vulnerability = parts.length
-      ? parts.reduce((a, b) => a + b, 0) / parts.length
-      : null;
-    const { hazard, exposure } = componentScores;
-    const risk =
-      hazard === null || exposure === null || vulnerability === null
-        ? null
-        : Math.cbrt(
-            Math.max(hazard, 0.01) *
-              Math.max(exposure, 0.01) *
-              Math.max(vulnerability, 0.01),
-          );
-    const rows = indicators.map(({ item, held, normalised, bound }) => {
-      const weight = weights.get(item.code) ?? null;
+      const normalised = scores.get(item.code)?.get(area.code) ?? null;
+      const weight = normalised === null ? null : 1;
       return {
         code: item.code,
         name: item.name,
@@ -478,18 +551,21 @@ function score(frame: Frame, values: Value[], runId: number) {
         vintage: held?.vintage ?? null,
         normalised,
         weight,
-        contribution:
-          weight !== null && normalised !== null ? weight * normalised : null,
-        method: held?.method ?? (item.route === "computed" ? "computed" : null),
+        contribution: normalised,
+        method: held?.method ?? null,
         source_name: held?.source_name ?? null,
         source_url: held?.source_url ?? null,
         quality_flags: held?.flags ?? {},
-        excluded_reason: bound === "no_spread" ? "no_spread" : null,
+        excluded_reason: scores.has(item.code) ? null : "no_data",
       };
     });
+    const towardsRisk = (row: (typeof rows)[number]) =>
+      row.component === "adaptive_capacity"
+        ? 1 - (row.normalised ?? 1)
+        : (row.normalised ?? 0);
     const drivers = rows
-      .filter((row) => row.normalised !== null && row.normalised >= 0.8)
-      .sort((a, b) => (b.contribution ?? 0) - (a.contribution ?? 0))
+      .filter((row) => row.normalised !== null && towardsRisk(row) >= 0.8)
+      .sort((a, b) => towardsRisk(b) - towardsRisk(a) || a.code.localeCompare(b.code))
       .slice(0, 3)
       .map((row) => ({
         code: row.code,
@@ -506,7 +582,10 @@ function score(frame: Frame, values: Value[], runId: number) {
         risk,
         risk_class: null as string | null,
         rank: null as number | null,
-        components: { ...componentScores, vulnerability },
+        components: {
+          ...componentScores,
+          vulnerability: vulnerability.get(area.code) ?? null,
+        },
         coverage,
         drivers,
         missing_reason: risk === null ? "insufficient_data" : null,
@@ -515,25 +594,27 @@ function score(frame: Frame, values: Value[], runId: number) {
     };
   });
 
-  const risks = areas
-    .map((area) => area.summary.risk)
-    .filter((value): value is number => value !== null)
-    .sort((a, b) => a - b);
-  const breaks = risks.length ? [0.25, 0.5, 0.75].map((p) => percentile(risks, p)) : [];
-  const classOf = (risk: number) =>
-    risk <= breaks[0]
-      ? "low"
-      : risk <= breaks[1]
-        ? "moderate"
-        : risk <= breaks[2]
-          ? "high"
-          : "very_high";
-  [...areas]
+  const ranked = areas
     .filter((area) => area.summary.risk !== null)
-    .sort((a, b) => (b.summary.risk ?? 0) - (a.summary.risk ?? 0))
-    .forEach((area, index) => {
-      area.summary.rank = index + 1;
-      area.summary.risk_class = classOf(area.summary.risk as number);
+    .sort(
+      (a, b) =>
+        (b.summary.risk ?? 0) - (a.summary.risk ?? 0) ||
+        a.summary.code.localeCompare(b.summary.code),
+    );
+  ranked.forEach((area, position) => {
+    area.summary.rank = position + 1;
+    area.summary.risk_class =
+      CLASSES[Math.floor((position * CLASSES.length) / ranked.length)];
+  });
+  // The lowest risk in each class above the bottom one, ascending.
+  const breaks = [...CLASSES]
+    .reverse()
+    .slice(1)
+    .flatMap((cls) => {
+      const list = ranked
+        .filter((a) => a.summary.risk_class === cls)
+        .map((a) => a.summary.risk as number);
+      return list.length ? [Math.min(...list)] : [];
     });
   areas.sort(
     (a, b) =>
@@ -544,35 +625,14 @@ function score(frame: Frame, values: Value[], runId: number) {
     run: {
       id: runId,
       created_at: "2026-10-22T10:30:00Z",
-      method_version: "vra-v1",
+      method_version: "ceew-v1",
       weights: "equal",
       area_count: frame.areas.length,
-      indicator_count: included.filter(
-        (item) => typeof bounds.get(item.code) === "object",
-      ).length,
+      indicator_count: scores.size,
       class_breaks: breaks,
     },
     areas,
   };
-}
-
-/** Hazard values the run computes from the climate store. */
-function computedValues(frame: Frame): Value[] {
-  return catalogue
-    .filter((item) => item.route === "computed")
-    .flatMap((item) =>
-      frame.areas.map((area, index) => ({
-        indicator: item.code,
-        area: area.code,
-        value: testValue(item.code, index, frame.areas.length),
-        vintage: "2025-10/2026-09",
-        source_name: "ERA5 (CHART climate store)",
-        source_url: null,
-        method: "computed" as const,
-        updated_at: "2026-10-22T10:30:00Z",
-        flags: { months: 12, variable: item.code, aggregation: "sum" },
-      })),
-    );
 }
 
 type Ingestion = {
@@ -601,9 +661,9 @@ export type VraOptions = {
   /** Who is signed in: a Workspace admin of India and Kenya by default. */
   who?: Who;
   /** Frames that already hold values and a stored run. */
-  assessed?: ("mp" | "ke")[];
+  assessed?: ("mp" | "ke" | "mombasa")[];
   /** Frames that hold uploaded values but have never been run. */
-  seeded?: ("mp" | "ke")[];
+  seeded?: ("mp" | "ke" | "mombasa")[];
 };
 
 export async function installVra(
@@ -625,13 +685,15 @@ export async function installVra(
   const byId = new Map([
     [madhyaPradesh.id, madhyaPradesh],
     [kenya.id, kenya],
+    [mombasa.id, mombasa],
   ]);
-  const key = (frame: Frame) => (frame === madhyaPradesh ? "mp" : "ke");
+  const key = (frame: Frame) =>
+    frame === madhyaPradesh ? "mp" : frame === mombasa ? "mombasa" : "ke";
   const values = new Map<string, Value[]>();
   const results = new Map<string, Scored>();
   const ingestions = new Map<string, Ingestion[]>();
   let runIds = 0;
-  for (const frame of [madhyaPradesh, kenya]) {
+  for (const frame of [madhyaPradesh, kenya, mombasa]) {
     const state = key(frame);
     const seeded = options.assessed?.includes(state) || options.seeded?.includes(state);
     values.set(
@@ -640,7 +702,6 @@ export async function installVra(
     );
     ingestions.set(frame.id, []);
     if (options.assessed?.includes(state)) {
-      values.get(frame.id)?.push(...computedValues(frame));
       results.set(frame.id, score(frame, values.get(frame.id) ?? [], ++runIds));
     }
   }
@@ -707,6 +768,45 @@ export async function installVra(
     });
 
     if (action === "assessment" && method === "GET") return json(route, assessment());
+    if (action === "matrix" && method === "GET") {
+      const rows = new Map(
+        result?.areas.map((area) => [area.summary.geography_id, area.indicators]),
+      );
+      const columnReason = (code: string) =>
+        result?.areas.some((area) =>
+          area.indicators.some((item) => item.code === code && item.raw !== null),
+        )
+          ? (result.areas[0]?.indicators.find((item) => item.code === code)
+              ?.excluded_reason ?? null)
+          : result
+            ? "no_data"
+            : null;
+      return json(route, {
+        ...assessment(),
+        indicators: catalogue
+          .filter((item) => item.status === "included")
+          .map((item) => ({
+            code: item.code,
+            name: item.name,
+            component: item.component,
+            category: item.category,
+            unit: item.unit,
+            direction_to_risk: item.direction_to_risk,
+            excluded_reason: columnReason(item.code),
+          })),
+        areas: assessment().areas.map((area) => ({
+          ...area,
+          values: Object.fromEntries(
+            (rows.get(area.geography_id) ?? [])
+              .filter((item) => item.raw !== null || item.normalised !== null)
+              .map((item) => [
+                item.code,
+                { raw: item.raw, normalised: item.normalised, vintage: item.vintage },
+              ]),
+          ),
+        })),
+      });
+    }
     if (action === "map" && method === "GET") {
       const summaries = new Map(
         result?.areas.map((area) => [area.summary.geography_id, area.summary]),
@@ -796,12 +896,7 @@ export async function installVra(
     }
     if (action === "runs" && method === "POST") {
       api.runs.push(frame.id);
-      const held = (values.get(frame.id) ?? []).filter(
-        (value) => value.method !== "computed",
-      );
-      held.push(...computedValues(frame));
-      values.set(frame.id, held);
-      results.set(frame.id, score(frame, held, ++runIds));
+      results.set(frame.id, score(frame, values.get(frame.id) ?? [], ++runIds));
       const assessed = results.get(frame.id);
       return json(route, {
         geography_id: frame.id,
@@ -837,10 +932,10 @@ export async function installVra(
           row,
           reason: `indicator_code "${cells.indicator_code}" is not in the catalogue`,
         });
-      if (item.status === "dropped" || item.route === "computed")
+      if (item.status === "dropped")
         return rejections.push({
           row,
-          reason: `indicator_code "${item.code}" cannot be uploaded (${item.status === "dropped" ? "dropped" : "computed by CHART"})`,
+          reason: `indicator_code "${item.code}" cannot be uploaded (dropped)`,
         });
       if (cells.value === "" || cells.value === undefined) return;
       if (!Number.isFinite(Number(cells.value)))

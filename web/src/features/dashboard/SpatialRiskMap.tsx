@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { buttonClassName } from "@/components/Button";
 import { Skeleton } from "@/components/Skeleton";
 import {
   getCurrentAccessToken,
@@ -50,6 +51,15 @@ type Props = {
    * `onSelect` and reports aria-pressed; the others are not dimmed.
    */
   selectedGeographyIds?: ReadonlySet<string>;
+  /** Zoom in on the selected area, so a small one (Mombasa among Kenya's
+   * counties) can be seen and clicked; "Zoom out" returns to the frame. */
+  zoomToSelection?: boolean;
+  /** Name each area on the map itself, so a reader need not hover to know
+   * which is which. Areas too small for a name go unlabelled. */
+  labels?: boolean;
+  /** Keep the heading for assistive technology only, when the card around
+   * the map already shows one. */
+  headingHidden?: boolean;
   onSelect?: (geographyId: string) => void;
   /** Whether this user may queue a run for an area that has none. */
   canPrepare?: boolean;
@@ -209,6 +219,9 @@ export function SpatialRiskMap({
   outcome,
   selectedGeographyId,
   selectedGeographyIds,
+  zoomToSelection = false,
+  labels = false,
+  headingHidden = false,
   onSelect,
   canPrepare = false,
   source,
@@ -415,6 +428,14 @@ export function SpatialRiskMap({
     );
     return projectAreas({ ...data, areas });
   }, [data, geographyId]);
+  const [zoomDismissed, setZoomDismissed] = useState<string | null>(null);
+  const zoom = useMemo(() => {
+    if (!zoomToSelection || !selectedGeographyId || selectedGeographyId === geographyId)
+      return null;
+    if (zoomDismissed === selectedGeographyId) return null;
+    const shape = shapes.find((item) => item.area.geography_id === selectedGeographyId);
+    return shape ? zoomFor(shape.path) : null;
+  }, [zoomToSelection, selectedGeographyId, geographyId, zoomDismissed, shapes]);
   const shaded = shapes.filter((shape) => shape.area.value_percent !== null);
   const highest = shaded.reduce(
     (peak, shape) =>
@@ -434,7 +455,12 @@ export function SpatialRiskMap({
         aria-labelledby={`${id}-heading`}
       >
         {!embedded && <p className={styles.eyebrow}>Where the risk sits</p>}
-        <h2 id={`${id}-heading`}>{heading}</h2>
+        <h2
+          id={`${id}-heading`}
+          className={headingHidden ? styles.headingHidden : undefined}
+        >
+          {heading}
+        </h2>
         <p className={styles.notice} role="alert">
           {error}
         </p>
@@ -458,7 +484,12 @@ export function SpatialRiskMap({
       aria-labelledby={`${id}-heading`}
     >
       {!embedded && <p className={styles.eyebrow}>Where the risk sits</p>}
-      <h2 id={`${id}-heading`}>{heading}</h2>
+      <h2
+        id={`${id}-heading`}
+        className={headingHidden ? styles.headingHidden : undefined}
+      >
+        {heading}
+      </h2>
 
       {shapes.length === 0 ? (
         data ? (
@@ -493,6 +524,7 @@ export function SpatialRiskMap({
               role="group"
               aria-label={describe(shapes, highest, scale)}
               aria-busy={isUpdating}
+              data-zoomed={zoom ? true : undefined}
             >
               <defs>
                 {/* Two different absences, drawn differently. "Not run yet" is
@@ -552,92 +584,132 @@ export function SpatialRiskMap({
                   />
                 </pattern>
               </defs>
-              {shapes.map((shape) => {
-                const selected = selectedGeographyIds
-                  ? shape.area.geography_id != null &&
-                    selectedGeographyIds.has(shape.area.geography_id)
-                  : selectedGeographyId != null &&
-                    shape.area.geography_id === selectedGeographyId;
-                return (
-                  <path
-                    key={shape.area.admin_unit_id}
-                    d={shape.path}
-                    fillRule="evenodd"
-                    className={styles.area}
-                    data-selected={selected || undefined}
-                    data-context-dim={
-                      !selectedGeographyIds &&
-                      selectedGeographyId !== geographyId &&
-                      !selected
-                        ? true
-                        : undefined
-                    }
-                    aria-pressed={
-                      selectedGeographyIds && onSelect && shape.area.geography_id
-                        ? selected
-                        : undefined
-                    }
-                    data-muted={
-                      (activeBand !== null &&
-                        activeBand !== legendLabelFor(shape.area, scale)) ||
-                      undefined
-                    }
-                    role={onSelect && shape.area.geography_id ? "button" : undefined}
-                    onKeyDown={(event) => {
-                      if (
-                        (event.key === "Enter" || event.key === " ") &&
-                        onSelect &&
-                        shape.area.geography_id
-                      ) {
-                        event.preventDefault();
-                        onSelect(shape.area.geography_id);
+              <g
+                className={styles.zoom}
+                data-testid="map-zoom"
+                style={{
+                  transform: zoom
+                    ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.k})`
+                    : "none",
+                }}
+              >
+                {shapes.map((shape) => {
+                  const selected = selectedGeographyIds
+                    ? shape.area.geography_id != null &&
+                      selectedGeographyIds.has(shape.area.geography_id)
+                    : selectedGeographyId != null &&
+                      shape.area.geography_id === selectedGeographyId;
+                  return (
+                    <path
+                      key={shape.area.admin_unit_id}
+                      d={shape.path}
+                      fillRule="evenodd"
+                      className={styles.area}
+                      data-selected={selected || undefined}
+                      data-context-dim={
+                        !selectedGeographyIds &&
+                        selectedGeographyId !== geographyId &&
+                        !selected
+                          ? true
+                          : undefined
                       }
-                    }}
-                    data-interactive={
-                      onSelect && shape.area.geography_id ? true : undefined
-                    }
-                    fill={
-                      shape.area.value_percent !== null
-                        ? shadeFor(shape.area, scale)
-                        : shape.area.missing_reason === "no_excess"
-                          ? NO_EXCESS_FILL
-                          : shape.area.missing_reason === "no_model" ||
-                              shape.area.missing_reason === "not_reported"
-                            ? `url(#${id}-unmodelled)`
-                            : shape.area.missing_reason === "running"
-                              ? `url(#${id}-running)`
-                              : `url(#${id}-pending)`
-                    }
-                    onMouseMove={(event) => {
-                      const box =
-                        event.currentTarget.ownerSVGElement?.getBoundingClientRect();
-                      setHovered({
-                        area: shape.area,
-                        x: event.clientX - (box?.left ?? 0),
-                        y: event.clientY - (box?.top ?? 0),
-                      });
-                    }}
-                    onMouseEnter={() => prefetch(shape.area.geography_id)}
-                    onMouseLeave={() => {
-                      setHovered(null);
-                      prefetch(null);
-                    }}
-                    onFocus={() => {
-                      setHovered({ area: shape.area, x: 0, y: 0 });
-                      prefetch(shape.area.geography_id);
-                    }}
-                    onBlur={() => setHovered(null)}
-                    tabIndex={onSelect && shape.area.geography_id ? 0 : undefined}
-                    onClick={() => {
-                      if (onSelect && shape.area.geography_id) {
-                        onSelect(shape.area.geography_id);
+                      aria-pressed={
+                        selectedGeographyIds && onSelect && shape.area.geography_id
+                          ? selected
+                          : undefined
                       }
-                    }}
-                    aria-label={label(shape.area, scale)}
-                  />
-                );
-              })}
+                      data-muted={
+                        (activeBand !== null &&
+                          activeBand !== legendLabelFor(shape.area, scale)) ||
+                        undefined
+                      }
+                      role={onSelect && shape.area.geography_id ? "button" : undefined}
+                      onKeyDown={(event) => {
+                        if (
+                          (event.key === "Enter" || event.key === " ") &&
+                          onSelect &&
+                          shape.area.geography_id
+                        ) {
+                          event.preventDefault();
+                          onSelect(shape.area.geography_id);
+                        }
+                      }}
+                      data-interactive={
+                        onSelect && shape.area.geography_id ? true : undefined
+                      }
+                      fill={
+                        shape.area.value_percent !== null
+                          ? shadeFor(shape.area, scale)
+                          : shape.area.missing_reason === "no_excess"
+                            ? NO_EXCESS_FILL
+                            : shape.area.missing_reason === "no_model" ||
+                                shape.area.missing_reason === "not_reported"
+                              ? `url(#${id}-unmodelled)`
+                              : shape.area.missing_reason === "running"
+                                ? `url(#${id}-running)`
+                                : `url(#${id}-pending)`
+                      }
+                      onMouseMove={(event) => {
+                        const box =
+                          event.currentTarget.ownerSVGElement?.getBoundingClientRect();
+                        setHovered({
+                          area: shape.area,
+                          x: event.clientX - (box?.left ?? 0),
+                          y: event.clientY - (box?.top ?? 0),
+                        });
+                      }}
+                      onMouseEnter={() => prefetch(shape.area.geography_id)}
+                      onMouseLeave={() => {
+                        setHovered(null);
+                        prefetch(null);
+                      }}
+                      onFocus={() => {
+                        setHovered({ area: shape.area, x: 0, y: 0 });
+                        prefetch(shape.area.geography_id);
+                      }}
+                      onBlur={() => setHovered(null)}
+                      tabIndex={onSelect && shape.area.geography_id ? 0 : undefined}
+                      onClick={() => {
+                        if (onSelect && shape.area.geography_id) {
+                          onSelect(shape.area.geography_id);
+                        }
+                      }}
+                      aria-label={label(shape.area, scale)}
+                    />
+                  );
+                })}
+                {labels
+                  ? shapes.map((shape) => {
+                      const at = labelPoint(shape.path);
+                      return at ? (
+                        <text
+                          key={`label-${shape.area.admin_unit_id}`}
+                          x={at.x}
+                          y={at.y}
+                          className={styles.label}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          pointerEvents="none"
+                          aria-hidden="true"
+                        >
+                          {shortName(shape.area.name)}
+                        </text>
+                      ) : null;
+                    })
+                  : null}
+              </g>
             </svg>
+
+            {zoom && selectedGeographyId ? (
+              <button
+                type="button"
+                className={buttonClassName({ variant: "secondary", size: "sm" })}
+                data-placement="map-corner"
+                onClick={() => setZoomDismissed(selectedGeographyId)}
+              >
+                Zoom out
+              </button>
+            ) : null}
 
             {isUpdating ? (
               <span className={styles.transitionStatus} role="status">
@@ -750,6 +822,63 @@ export function SpatialRiskMap({
 const VIEW_WIDTH = 640;
 const VIEW_HEIGHT = 420;
 const PADDING = 8;
+/** The zoomed area fills at most this share of the view, and the zoom never
+ * passes MAX_ZOOM, so its neighbours stay in sight for context. */
+const ZOOM_FILL = 0.45;
+const MAX_ZOOM = 8;
+
+/** The translate and scale that centre a projected path in the view. */
+function zoomFor(path: string): { x: number; y: number; k: number } | null {
+  const numbers = path.match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
+  if (numbers.length < 4) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let index = 0; index + 1 < numbers.length; index += 2) {
+    minX = Math.min(minX, numbers[index]);
+    maxX = Math.max(maxX, numbers[index]);
+    minY = Math.min(minY, numbers[index + 1]);
+    maxY = Math.max(maxY, numbers[index + 1]);
+  }
+  const k = Math.min(
+    MAX_ZOOM,
+    (VIEW_WIDTH * ZOOM_FILL) / Math.max(maxX - minX, 1),
+    (VIEW_HEIGHT * ZOOM_FILL) / Math.max(maxY - minY, 1),
+  );
+  // Only small areas zoom: a large one is already easy to see and click.
+  if (k < 2) return null;
+  const centreX = (minX + maxX) / 2;
+  const centreY = (minY + maxY) / 2;
+  return { x: VIEW_WIDTH / 2 - centreX * k, y: VIEW_HEIGHT / 2 - centreY * k, k };
+}
+
+/** The smallest box (in view units) that still fits a name. */
+const LABEL_MIN_WIDTH = 30;
+const LABEL_MIN_HEIGHT = 14;
+
+/** Where an area's name sits: the centre of its box, or nowhere when too small. */
+function labelPoint(path: string): { x: number; y: number } | null {
+  const numbers = path.match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
+  if (numbers.length < 4) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let index = 0; index + 1 < numbers.length; index += 2) {
+    minX = Math.min(minX, numbers[index]);
+    maxX = Math.max(maxX, numbers[index]);
+    minY = Math.min(minY, numbers[index + 1]);
+    maxY = Math.max(maxY, numbers[index + 1]);
+  }
+  if (maxX - minX < LABEL_MIN_WIDTH || maxY - minY < LABEL_MIN_HEIGHT) return null;
+  return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+}
+
+/** "Bhopal Division" → "Bhopal": the level is in the heading already. */
+function shortName(name: string): string {
+  return name.replace(/\s+(Division|District|County|Constituency)$/i, "");
+}
 
 type ProjectedArea = { area: MapArea; path: string };
 
