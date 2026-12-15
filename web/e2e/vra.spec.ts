@@ -43,9 +43,13 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   page,
 }) => {
   const api = await installVra(page, { ...planner, assessed: ["mp"] });
-  // The sidebar entry is hidden for now (appNav.ts); the route opens the
-  // planning area's state, not India.
-  await page.goto("/vulnerability");
+  // "Vulnerability & resilience" is in the sidebar and opens the planning
+  // area's state, not India.
+  await page.goto("/learning");
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Vulnerability & resilience" })
+    .click();
   await page.waitForURL(new RegExp(`/vulnerability/${MP}$`));
 
   await expect(
