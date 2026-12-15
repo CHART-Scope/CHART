@@ -150,8 +150,7 @@ def score(
     for area in areas:
         detail: dict[str, IndicatorScore] = {}
         for ind in indicators:
-            raw = values.get(ind.code, {}).get(area)
-            item = IndicatorScore(raw=raw)
+            item = IndicatorScore(raw=values.get(ind.code, {}).get(area))
             if ind.code not in scores:
                 item.excluded_reason = "no_data"
             elif area not in scores[ind.code]:
@@ -165,13 +164,11 @@ def score(
         coverage[area] = {}
         for component in COMPONENTS:
             members = [ind for ind in scored if ind.component == component]
-            present = [
-                ind for ind in members if detail[ind.code].normalised is not None
-            ]
-            coverage[area][component] = len(present) / len(members) if members else 0.0
-            if present:
+            have = [ind for ind in members if detail[ind.code].normalised is not None]
+            coverage[area][component] = len(have) / len(members) if members else 0.0
+            if have:
                 sums[component][area] = sum(
-                    detail[ind.code].contribution or 0.0 for ind in present
+                    detail[ind.code].contribution or 0.0 for ind in have
                 )
     components = {c: min_max(sums[c]) for c in COMPONENTS}
 

@@ -915,11 +915,8 @@ def load_matrix(session: Session, geography_id: str) -> MatrixResponse:
 
     assessment = load_assessment(session, geography_id)
     included = [row for row in _catalogue(session) if row.status == "included"]
-    bounds = (
-        {}
-        if assessment.run is None
-        else (session.get(VraRun, assessment.run.id).params.get("bounds", {}))
-    )
+    stored = None if assessment.run is None else session.get(VraRun, assessment.run.id)
+    bounds = stored.params.get("bounds", {}) if stored is not None else {}
     cells: dict[tuple[int, str], MatrixCell] = {}
     if assessment.run is not None:
         for unit_id, code, raw, normalised, vintage in session.execute(
