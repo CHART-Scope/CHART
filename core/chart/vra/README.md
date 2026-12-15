@@ -141,17 +141,29 @@ CEEW wherever these values are shown.
 
 ## The Vulnerability page
 
-The page is in the sidebar for anyone with VRA read access in their planning
-area. Beside the map, "Where is resilience need greatest?" ranks every area by
-its composite risk score on 0–100 (the run's risk × 100), with a pill coloured
-by the stored class, a legend whose ranges are the scores shown in each class,
-and a search. Selecting an area opens its hazard, exposure, sensitivity and
-adaptive capacity scores (capacity as itself, in green: more capacity lowers
-the risk), plus the full drill-down below.
+`/vulnerability/<frame>` for anyone with VRA read access in their planning
+area (the sidebar entry is hidden for now, `appNav.ts`). One view at a time:
+**Risk** (the run's classes and ranks) or one component, **Hazard**,
+**Exposure**, **Sensitivity** or **Adaptive capacity**, each split into the
+same five equal groups by its score, as CEEW classes components. Adaptive
+capacity reads the other way round, _Least able_ to _Most able_, darkest for
+least able to cope. The summary card beside the title says how the areas
+split by class under the view and which three lead.
+
+The map names every area (small ones go unnamed) and colours it by the view's
+class; hovering gives the class, the score and the rank. Beside it, the
+ranking lists every area in the view's order with its class; unscored areas
+stay at the foot and say so. Selecting an area, on the map or in the list,
+puts it in the ranking's place: its risk class and rank, one sentence on its
+components ("Very high hazard and sensitivity, high exposure, and among the
+least able to cope"), four component rows, the indicators that stand out, and
+the heat-health model's estimate for it when the model is published there.
+**Every indicator** opens the full drill-down below the map; **← Ranking**
+goes back.
 
 ### Table view
 
-A **Map | Table** switch shows the same run as a workbook (`GET
+A **Table view** button shows the same run as a workbook (`GET
 /vra/{geography_id}/matrix`), laid out like the assessment spreadsheets:
 
 - **Composite**: every area with its rank, class, risk score (0–100) and the
@@ -169,14 +181,11 @@ Before any run the matrix holds the newest stored values, unscored.
 ### Link to the modelling estimates
 
 When the heat-health model is published for the frame (the heat-outlook map
-for low birth weight answers), the map gets three views:
-
-- **Vulnerability**: the VRA class.
-- **Health impact**: the model's share of low birth weight attributable to
-  heat, in the dashboard's percent bands.
-- **Priority**: both together, each split at the frame's median: _Act first_
-  (both high), _Watch health impact_, _Build resilience_, _Lower on both_.
-  Areas missing either value stay unclassified, never "Lower".
+for low birth weight answers), a selected area's panel and drill-down carry
+the model's share of low birth weight attributable to heat beside its
+vulnerability. The two are never combined into one score: the model and the
+assessment are kept separate, and the Planning center shows them side by
+side.
 
 The opened area also shows its model estimate. Without a published model the
 page shows vulnerability alone. The VRA score never feeds the model, and the

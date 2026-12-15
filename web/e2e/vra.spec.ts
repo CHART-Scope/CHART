@@ -17,6 +17,9 @@ const planner = { who: { role: "planning_lead" as const, places: ["/india"] } };
 const MP = "geo-in-madhya-pradesh";
 
 const ranking = (page: Page) => page.getByRole("list", { name: /by risk$/ });
+/** The selected area in the ranking's place. */
+const areaPanel = (page: Page, name: string | RegExp) =>
+  page.getByRole("region", { name }).filter({ has: page.getByText("← Ranking") });
 const detail = (page: Page) =>
   page.getByRole("region", { name: /./ }).filter({
     has: page.getByText("Area detail", { exact: true }),
@@ -48,30 +51,52 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   await expect(
     page.getByRole("heading", {
       level: 1,
-      name: "Vulnerability across Madhya Pradesh",
+      name: "Vulnerability and resilience · Madhya Pradesh",
     }),
   ).toBeVisible();
   await expect(
     page.getByText(
-      "Relative within Madhya Pradesh: higher means more vulnerable to climate-health risk.",
+      "Which divisions face the most climate risk to health, and why. Pick a view, then select a division.",
     ),
   ).toBeVisible();
-  const about = page.getByRole("definition");
-  await expect(about).toContainText([
-    "22 Oct 2026",
-    "CEEW · Equal weights",
-    "10 divisions",
+  await expect(
+    page.getByText(
+      /^Assessed 22 Oct 2026 with CEEW’s method, equal weights, \d+ indicators across 10 divisions\. Assessment by CEEW\.$/,
+    ),
+  ).toBeVisible();
+  // The summary card: how the scored divisions split by class, and who leads.
+  const summary = page.getByRole("region", {
+    name: "Climate risk to health across 9 divisions",
+  });
+  await expect(
+    summary.getByRole("list", { name: "Areas by class" }).getByRole("listitem"),
+  ).toHaveText([
+    /^\d very high$/,
+    /^\d high$/,
+    /^\d moderate$/,
+    /^\d low$/,
+    /^\d very low$/,
   ]);
+  await expect(summary).toContainText(/^.*Highest: [^,]+, [^,]+, [^,]+\.$/);
+  // The views: the composite and each component, one at a time.
+  await expect(page.getByRole("tablist", { name: "View" }).getByRole("tab")).toHaveText(
+    ["Risk", "Hazard", "Exposure", "Sensitivity", "Adaptive capacity"],
+  );
   // The place picker is the dashboard's, without the model pickers.
   await expect(page.getByRole("combobox", { name: "State", exact: true })).toHaveText(
     /Madhya Pradesh/,
   );
   await expect(page.getByRole("combobox", { name: "Health outcome" })).toHaveCount(0);
 
-  // Map: every division drawn, coloured by the run's classes, legend by class.
+  // Map: every division drawn and named, coloured by the run's classes, legend by class.
   const shapes = page.locator("svg path[data-interactive]");
   await expect(shapes).toHaveCount(10);
-  const legend = page.getByRole("group", { name: "Class: highlight a class" });
+  const names = page.getByRole("region", { name: "Map" }).locator("svg text");
+  await expect(names).toHaveCount(10);
+  await expect(names.filter({ hasText: /^Bhopal$/ })).toHaveCount(1);
+  await expect(names.first()).toHaveCSS("font-family", /Fira Sans/);
+  await expect(names.first()).toHaveCSS("pointer-events", "none");
+  const legend = page.getByRole("group", { name: "Risk: highlight a class" });
   for (const label of [
     "Very low",
     "Low",
@@ -94,25 +119,13 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   await expect(rows.first().getByRole("button")).toHaveAccessibleName(/^1\. /);
   await expect(rows.last()).toContainText("Shahdol Division");
   await expect(rows.last()).toContainText("Not scored");
-  // "Where is resilience need greatest?": 0–100 scores, legend from the run's
-  // class breaks, a search, and the top score pill in the very-high colour.
-  const rankCard = page.getByRole("region", {
-    name: "Where is resilience need greatest?",
-  });
-  await expect(rankCard).toContainText("composite risk score");
-  await expect(
-    rankCard.getByRole("list", { name: "Score classes" }).getByRole("listitem"),
-  ).toHaveText([
-    /^Very high ≥\d+$/,
-    /^High \d+(–\d+)?$/,
-    /^Moderate \d+(–\d+)?$/,
-    /^Low \d+(–\d+)?$/,
-    /^Very low ≤\d+$/,
-  ]);
+  // "Highest risk first": rank, name and class, a search, and the top pill in
+  // the very-high colour. The score is in the row's name, not on the page.
+  const rankCard = page.getByRole("region", { name: "Highest risk first" });
   await expect(rows.first().getByRole("button")).toHaveAccessibleName(
-    /, score \d+; Hazard \d+/,
+    /, Very high, risk \d\.\d\d$/,
   );
-  const pill = rows.first().getByText(/^\d+$/).last();
+  const pill = rows.first().getByText("Very high", { exact: true });
   await expect(pill).toHaveCSS("height", "28px");
   await expect(pill).toHaveCSS("font-family", /Fira Sans/);
   await expect(pill).toHaveCSS("background-color", "rgb(85, 17, 31)");
@@ -122,7 +135,7 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   await expect(lowest.getByRole("button")).toHaveAccessibleName(
     /^9\. [^,]+, Very low, /,
   );
-  const lowPill = lowest.getByText(/^\d+$/).last();
+  const lowPill = lowest.getByText("Very low", { exact: true });
   const seq0 = await page.evaluate(() => {
     const probe = document.createElement("span");
     probe.style.background = "var(--color-seq-0)";
@@ -135,13 +148,11 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   await expect(lowPill).toHaveCSS("background-color", seq0);
   await expect(lowPill).toHaveCSS("color", "rgb(43, 45, 49)");
   await expect(lowPill).toHaveCSS("font-family", /Fira Sans/);
-  await expect(
-    rankCard.getByRole("list", { name: "Score classes" }).getByRole("listitem").last(),
-  ).toContainText("Very low");
   await expect(rankCard).toContainText("All 10 divisions · scroll to see more");
   await page.screenshot({ path: `${evidence}/page-desktop.png`, fullPage: true });
 
-  // Open the top-ranked division from the list.
+  // Open the top-ranked division from the list: it takes the ranking's place,
+  // beside the map, with its class, a one-sentence read and four component rows.
   const top = rows.first().getByRole("button");
   const topName = ((await top.getAttribute("aria-label")) ?? "").replace(
     /^1\. ([^,]+),.*$/,
@@ -149,21 +160,32 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   );
   await top.click();
   await page.waitForURL(/\?area=geo-in-madhya-pradesh-division-/);
-  await expect(top).toHaveAttribute("aria-pressed", "true");
-  // The row opens in place with its four components on 0–100, capacity in green.
+  await expect(ranking(page)).toHaveCount(0);
+  const opened = areaPanel(page, topName);
+  await expect(opened.getByRole("heading", { level: 2, name: topName })).toBeVisible();
+  await expect(opened.getByText("Very high risk")).toHaveCSS("height", "28px");
+  await expect(opened).toContainText("Rank 1 of 9 for climate risk to health");
+  await expect(opened).toContainText(
+    /(Very high|High|Moderate|Low|Very low) (hazard|exposure|sensitivity)[^.]*cop(e|ing)\./,
+  );
+  const components = opened.getByRole("list", { name: "Component scores" });
   for (const label of ["Hazard", "Exposure", "Sensitivity", "Adaptive capacity"])
     await expect(
-      rows.first().getByRole("img", { name: new RegExp(`^${label} \\d+$`) }),
+      components.getByRole("img", { name: new RegExp(`^${label} \\d\\.\\d\\d, `) }),
     ).toBeVisible();
   await expect(
-    rows
-      .first()
-      .getByRole("img", { name: /^Adaptive capacity/ })
-      .locator("span"),
-  ).toHaveCSS("background-color", "rgb(62, 174, 80)");
-  await expect(rows.first()).toContainText(
-    "Scores 0–100. Higher adaptive capacity lowers the risk.",
+    components.getByRole("img", { name: /^Adaptive capacity/ }).locator("span"),
+  ).toHaveCSS("background-color", "rgb(56, 62, 233)");
+  await expect(opened).toContainText("What stands out");
+  await expect(opened.getByRole("button", { name: "Every indicator" })).toHaveCSS(
+    "height",
+    "40px",
   );
+  await page.screenshot({ path: `${evidence}/area-panel-desktop.png`, fullPage: true });
+
+  // "Every indicator" opens the full detail below the map.
+  await expect(page.getByText("Area detail", { exact: true })).toHaveCount(0);
+  await opened.getByRole("button", { name: "Every indicator" }).click();
   const panel = detail(page);
   await expect(panel.getByRole("heading", { level: 2, name: topName })).toBeVisible();
   await expect(panel).toContainText(/Rank 1 of 9/);
@@ -303,7 +325,12 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   ).toBeVisible();
 
   // The unscored division opens too, and says why.
+  await page.getByRole("button", { name: "← Ranking" }).click();
+  await page.waitForURL(new RegExp(`/vulnerability/${MP}$`));
   await rows.last().getByRole("button").click();
+  await expect(areaPanel(page, "Shahdol Division")).toContainText(
+    "Insufficient data: a component has no indicator data for this area",
+  );
   await expect(panel).toContainText(
     "Insufficient data: a component has no indicator data for this area",
   );
@@ -324,7 +351,7 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   await expect(rows).toHaveCount(10);
 
   // Without a published heat-health model the page shows vulnerability alone.
-  await expect(page.getByRole("tablist", { name: "Map view" })).toHaveCount(0);
+  await expect(page.getByText(/attributable to heat/)).toHaveCount(0);
 
   // A planner is offered nothing administrative.
   await expect(page.getByRole("link", { name: /Settings → VRA/ })).toHaveCount(0);
@@ -367,46 +394,56 @@ test("vulnerability connects to the heat-health model: impact, priority and the 
     }),
   );
   await page.goto(`/vulnerability/${MP}`);
-  const tabs = page.getByRole("tablist", { name: "Map view" });
-  await expect(tabs.getByRole("tab")).toHaveText([
-    "Vulnerability",
-    "Health impact",
-    "Priority",
-  ]);
-  await expect(tabs.getByRole("tab", { name: "Vulnerability" })).toHaveAttribute(
+  const tabs = page.getByRole("tablist", { name: "View" });
+  await expect(tabs.getByRole("tab", { name: "Risk" })).toHaveAttribute(
     "aria-selected",
     "true",
   );
 
-  // Health impact: the model's own map, in its percent bands.
-  await tabs.getByRole("tab", { name: "Health impact" }).click();
+  // Hazard: the same map, coloured by the hazard component's five groups.
+  await tabs.getByRole("tab", { name: "Hazard" }).click();
   await expect(
-    page.getByText(/Share of low birth weight attributable to heat/),
+    page.getByRole("heading", { level: 2, name: "Climate hazard", exact: true }),
   ).toBeVisible();
   await expect(page.locator("svg path[data-interactive]")).toHaveCount(10);
-  await expect(page.getByRole("button", { name: /^Bhopal Division: / })).toBeVisible();
-  await page.screenshot({ path: `${evidence}/impact-desktop.png`, fullPage: true });
+  await expect(
+    page.getByRole("button", {
+      name: /^Bhopal Division: (Very high|High|Moderate|Low|Very low) · hazard \d\.\d\d · rank \d of 10$/,
+    }),
+  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "Most hazard first" })).toBeVisible();
+  await page.screenshot({ path: `${evidence}/hazard-desktop.png`, fullPage: true });
 
-  // Priority: vulnerability and impact together, each split at the median.
-  await tabs.getByRole("tab", { name: "Priority" }).click();
-  const legend = page.getByRole("group", { name: "Priority: highlight a class" });
-  for (const label of [
-    "Act first",
-    "Watch health impact",
-    "Build resilience",
-    "Lower on both",
-  ])
+  // Adaptive capacity reads the other way: least able to cope first, darkest.
+  await tabs.getByRole("tab", { name: "Adaptive capacity" }).click();
+  const legend = page.getByRole("group", {
+    name: "Adaptive capacity: highlight a class",
+  });
+  for (const label of ["Least able", "Less able", "Middle", "More able", "Most able"])
     await expect(
       legend.getByRole("button", { name: label, exact: true }),
     ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /^\w+ Division: Act first/ }).first(),
+    page.getByRole("region", { name: "Least able to cope first" }),
   ).toBeVisible();
-  await page.screenshot({ path: `${evidence}/priority-desktop.png`, fullPage: true });
+  await expect(
+    page
+      .getByRole("list", { name: "Divisions by capacity" })
+      .getByRole("listitem")
+      .first(),
+  ).toContainText("Least able");
+  await page.screenshot({ path: `${evidence}/capacity-desktop.png`, fullPage: true });
+  await tabs.getByRole("tab", { name: "Risk" }).click();
 
   // An opened area carries the model's estimate next to its vulnerability.
   const rows = ranking(page).getByRole("listitem");
   await rows.first().getByRole("button").click();
+  await expect(areaPanel(page, /Division$/)).toContainText(
+    /\d+\.\d% of low birth weight here is attributable to heat/,
+  );
+  await areaPanel(page, /Division$/)
+    .getByRole("button", { name: "Every indicator" })
+    .click();
   const model = detail(page).getByRole("region", { name: "Health impact (model)" });
   await expect(model).toContainText(
     /\d+\.\d% of low birth weight here is attributable to heat/,
@@ -425,7 +462,7 @@ test("the table shows every area against every indicator, like the assessment wo
 }) => {
   const api = await installVra(page, { ...planner, assessed: ["mp"] });
   await page.goto(`/vulnerability/${MP}`);
-  await page.getByRole("tab", { name: "Table" }).click();
+  await page.getByRole("button", { name: "Table view" }).click();
 
   const table = page.getByRole("region", { name: "Assessment table" });
   const sheet = table.getByRole("table");
@@ -733,8 +770,14 @@ test("switching country moves the frame: Kenya ranks Kenya's counties", async ({
   // Kenya opens with Mombasa, its demo city, selected.
   await page.waitForURL(/\/vulnerability\/geo-ke\?area=geo-ke-mombasa$/);
   await expect(
-    page.getByRole("heading", { level: 1, name: "Vulnerability across Kenya" }),
+    page.getByRole("heading", {
+      level: 1,
+      name: "Vulnerability and resilience · Kenya",
+    }),
   ).toBeVisible();
+  // Mombasa opens in the ranking's place; back to the ranking for the counts.
+  await expect(areaPanel(page, "Mombasa")).toBeVisible();
+  await page.getByRole("button", { name: "← Ranking" }).click();
   await expect(ranking(page).getByRole("listitem")).toHaveCount(47);
   await expect(ranking(page)).toContainText("Baringo");
   await expect(ranking(page)).not.toContainText("Division");
@@ -745,7 +788,7 @@ test("switching country moves the frame: Kenya ranks Kenya's counties", async ({
   await choose(page, "County", "Kajiado");
   await page.waitForURL(/\/vulnerability\/geo-ke\?area=geo-ke-kajiado$/);
   await expect(
-    detail(page).getByRole("heading", { level: 2, name: "Kajiado" }),
+    areaPanel(page, "Kajiado").getByRole("heading", { level: 2, name: "Kajiado" }),
   ).toBeVisible();
   await page.screenshot({ path: `${evidence}/kenya-desktop.png`, fullPage: true });
 
@@ -755,7 +798,10 @@ test("switching country moves the frame: Kenya ranks Kenya's counties", async ({
     /\/vulnerability\/geo-in-madhya-pradesh\?area=geo-in-madhya-pradesh-division-indore$/,
   );
   await expect(
-    detail(page).getByRole("heading", { level: 2, name: "Indore Division" }),
+    areaPanel(page, "Indore Division").getByRole("heading", {
+      level: 2,
+      name: "Indore Division",
+    }),
   ).toBeVisible();
   expect(api.unhandled).toEqual([]);
 });
@@ -770,7 +816,7 @@ test("Kenya opens on Mombasa, the map zooms to it, and its constituencies open a
   // Arriving in Kenya opens Mombasa, its demo city, already selected.
   await choose(page, "Country", "Kenya");
   await page.waitForURL(/\/vulnerability\/geo-ke\?area=geo-ke-mombasa$/);
-  const panel = detail(page);
+  const panel = areaPanel(page, "Mombasa");
   await expect(panel.getByRole("heading", { level: 2, name: "Mombasa" })).toBeVisible();
 
   // The map zooms in on small Mombasa; "Zoom out" returns to all of Kenya.
@@ -782,19 +828,19 @@ test("Kenya opens on Mombasa, the map zooms to it, and its constituencies open a
   await expect(page.getByRole("button", { name: "Zoom out" })).toHaveCount(0);
 
   // Closing the area stays on Kenya: the preferred area is not forced back.
-  await panel.getByRole("button", { name: "Close" }).click();
+  await panel.getByRole("button", { name: "← Ranking" }).click();
   await page.waitForURL(/\/vulnerability\/geo-ke$/);
-  await expect(page.getByText("Area detail", { exact: true })).toHaveCount(0);
+  await expect(areaPanel(page, "Mombasa")).toHaveCount(0);
 
   // Mombasa's six constituencies open as their own assessment.
   await ranking(page)
     .getByRole("button", { name: /Mombasa,/ })
     .click();
   await page.waitForURL(/area=geo-ke-mombasa$/);
-  const inside = detail(page).getByRole("button", {
+  const inside = areaPanel(page, "Mombasa").getByRole("button", {
     name: "See Mombasa's 6 constituencies",
   });
-  await expect(inside).toHaveCSS("height", "32px");
+  await expect(inside).toHaveCSS("height", "40px");
   await inside.click();
   await page.waitForURL(/\/vulnerability\/geo-ke-mombasa$/);
   await expect(ranking(page).getByRole("listitem")).toHaveCount(6);
@@ -831,6 +877,11 @@ test("the page and the indicators card fit a phone without sideways scrolling", 
   await page.screenshot({ path: `${evidence}/page-phone.png`, fullPage: true });
 
   await ranking(page).getByRole("listitem").first().getByRole("button").click();
+  await expect(areaPanel(page, /Division$/)).toBeVisible();
+  await noSidewaysScroll(page);
+  await areaPanel(page, /Division$/)
+    .getByRole("button", { name: "Every indicator" })
+    .click();
   await expect(detail(page).getByRole("table")).toBeVisible();
   await expect(detail(page)).toBeInViewport();
   await noSidewaysScroll(page);
