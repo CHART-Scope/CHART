@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import date
 
 import json
-from typing import cast
+from typing import Any, cast
 
 from sqlalchemy import func, null, or_, select
 from sqlalchemy.orm import Session
@@ -552,11 +552,14 @@ def load_map_view(
     *,
     outcome: str = DEFAULT_OUTCOME,
     with_values: bool = True,
+    level: str | None = None,
 ) -> MapResponse:
     """Areas beneath a geography, shaded by their attributable fraction.
 
     ``with_values=False`` returns the shapes and framing only, for callers
-    that fill the values from elsewhere (the Kenya outlook).
+    that fill the values from elsewhere (the Kenya outlook). ``level`` draws
+    every area of that level anywhere beneath the frame instead of its direct
+    children (a state's districts for a district-level assessment).
 
     Every area under the selected geography is returned, including those with
     no fitted model and those whose month has not been computed. They carry a
@@ -566,7 +569,7 @@ def load_map_view(
     """
 
     frame = resolve_map_frame(session, geography_id)
-    in_frame = (
+    in_frame: tuple[Any, ...] = (
         AppGeography.country_code == frame.country_code,
         # One hierarchy step per map: country -> states, state -> divisions,
         # country -> counties. Selecting a leaf still frames it on its
@@ -575,6 +578,12 @@ def load_map_view(
         # of skipping straight to the finest shape.
         or_(AppGeography.id == frame.id, AppGeography.parent_id == frame.id),
     )
+    if level is not None:
+        in_frame = (
+            AppGeography.country_code == frame.country_code,
+            AppGeography.path.like(f"{frame.path.rstrip('/')}/%"),
+            AppGeography.level == level,
+        )
     extent = session.execute(
         select(
             func.min(AdminUnit.bbox_west),

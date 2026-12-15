@@ -690,6 +690,20 @@ def _class_breaks(result: scoring.Assessment) -> list[float]:
 # --- reads -----------------------------------------------------------------
 
 
+def _run_level(session: Session, geography_id: str) -> str | None:
+    """The level the frame's newest own run compared at, so a state scored at
+    district level shows its districts without the caller naming the level."""
+
+    frame = resolve_map_frame(session, geography_id)
+    newest = session.scalar(
+        select(VraRun)
+        .where(VraRun.frame_geography_id == frame.id)
+        .order_by(VraRun.id.desc())
+        .limit(1)
+    )
+    return (newest.params or {}).get("comparison_level") if newest else None
+
+
 def _latest_run(
     session: Session, frame: AppGeography, area_level: str | None
 ) -> VraRun | None:
@@ -773,6 +787,7 @@ def _driver_scores(
 def load_assessment(
     session: Session, geography_id: str, level: str | None = None
 ) -> AssessmentResponse:
+    level = level or _run_level(session, geography_id)
     frame, area_rows = frame_areas(session, geography_id, level)
     run = _latest_run(session, frame, area_rows[0][1].level if area_rows else level)
     catalogue = {row.code: row for row in _catalogue(session)}
@@ -823,7 +838,9 @@ def load_assessment(
 def load_area(
     session: Session, geography_id: str, area_geography_id: str
 ) -> AreaDetailResponse:
-    frame, area_rows = frame_areas(session, geography_id)
+    frame, area_rows = frame_areas(
+        session, geography_id, _run_level(session, geography_id)
+    )
     match = next(
         ((unit, geo) for unit, geo in area_rows if geo.id == area_geography_id), None
     )
@@ -978,9 +995,10 @@ def load_map(session: Session, geography_id: str) -> MapResponse:
     """The risk map's shapes, shaded by VRA risk from the frame's latest run."""
 
     frame = resolve_map_frame(session, geography_id)
-    shapes = load_map_view(session, geography_id, with_values=False)
-    _, area_rows = frame_areas(session, geography_id)
-    run = _latest_run(session, frame, area_rows[0][1].level if area_rows else None)
+    level = _run_level(session, geography_id)
+    shapes = load_map_view(session, geography_id, with_values=False, level=level)
+    _, area_rows = frame_areas(session, geography_id, level)
+    run = _latest_run(session, frame, area_rows[0][1].level if area_rows else level)
     stored = (
         {}
         if run is None

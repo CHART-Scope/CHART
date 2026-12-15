@@ -113,6 +113,7 @@ test("sidebar navigation keeps one shell mounted across workspace pages", async 
     "About CHART",
     "Learning hub",
     "Planning center",
+    "Vulnerability & resilience",
     "Settings",
   ]);
   await expect(entry("About CHART")).toHaveAttribute("href", "/");

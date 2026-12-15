@@ -43,9 +43,13 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   page,
 }) => {
   const api = await installVra(page, { ...planner, assessed: ["mp"] });
-  // The sidebar entry is hidden for now (appNav.ts); the route opens the
-  // planning area's state, not India.
-  await page.goto("/vulnerability");
+  // "Vulnerability & resilience" is in the sidebar and opens the planning
+  // area's state, not India.
+  await page.goto("/learning");
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Vulnerability & resilience" })
+    .click();
   await page.waitForURL(new RegExp(`/vulnerability/${MP}$`));
 
   await expect(
@@ -454,6 +458,87 @@ test("vulnerability connects to the heat-health model: impact, priority and the 
       r.startsWith("GET /api/chart/heat-outlook/geo-in-madhya-pradesh/map"),
     ),
   ).toBe(true);
+  expect(api.unhandled.filter((r) => !r.includes("/learning/"))).toEqual([]);
+});
+
+test("why an area scores as it does, and what to do: the formula, each component opened, the repository's actions", async ({
+  page,
+}) => {
+  const api = await installVra(page, { ...planner, assessed: ["mp"] });
+  await page.goto(`/vulnerability/${MP}`);
+  const rows = ranking(page).getByRole("listitem");
+  await rows.first().getByRole("button").click();
+  const opened = areaPanel(page, /Division$/);
+  const why = opened.getByRole("button", { name: "Why, and what to do" });
+  await expect(why).toHaveCSS("height", "40px");
+  await why.click();
+  await page.waitForURL(/\?area=geo-in-madhya-pradesh-division-[a-z]+&view=why$/);
+
+  // The formula as live tiles, every score relative to the other areas.
+  await expect(
+    page.getByRole("heading", {
+      level: 2,
+      name: /^\w+ Division · why it ranks 1st of 9$/,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/“very high” means the top fifth, not an absolute level/),
+  ).toBeVisible();
+  const formula = page.getByRole("list", { name: "How the risk score is made" });
+  await expect(formula.getByRole("listitem")).toHaveCount(5);
+  await expect(formula.getByRole("listitem")).toContainText([
+    "Hazard",
+    "Exposure",
+    "Sensitivity",
+    "Adaptive capacity",
+    "Climate risk to health",
+  ]);
+  await expect(formula.getByRole("listitem").last()).toContainText("Very high");
+
+  // Hazard opens first: full indicator names with units, bars, the actions.
+  const hazard = page.getByRole("button", { name: /^Hazard/, expanded: true });
+  await expect(hazard).toContainText(
+    // Hazard has a value for all ten divisions, so it ranks ten even though
+    // one (Shahdol, no exposure data) has no overall score.
+    /\d+(st|nd|rd|th) of 10 for hazard\. Driven by /,
+  );
+  const hazardRows = page
+    .getByRole("list", { name: /indicators$/ })
+    .getByRole("listitem");
+  await expect(hazardRows.first()).toContainText(/days\/yr|°C|number of events|mm/);
+  await expect(hazardRows.first().getByRole("img")).toHaveAccessibleName(
+    /more (raises|lowers) risk$/,
+  );
+  await expect(
+    page.getByRole("heading", { level: 4, name: "Prepare for the hazards" }),
+  ).toBeVisible();
+  const actions = page
+    .getByRole("list", { name: "Prepare for the hazards" })
+    .getByRole("listitem");
+  await expect(actions.first()).toBeVisible();
+  // An action opens to say why, and links into the repository.
+  await actions.first().getByRole("button").click();
+  await expect(
+    actions.first().getByRole("link", { name: "Open in the repository" }),
+  ).toHaveAttribute("href", /\/dashboard\/geo-in-madhya-pradesh\/actions\?action=/);
+  await page.screenshot({ path: `${evidence}/why-desktop.png`, fullPage: true });
+
+  // Another component opens in its place; the first closes.
+  await page.getByRole("button", { name: /^Exposure/ }).click();
+  await expect(
+    page.getByRole("button", { name: /^Exposure/, expanded: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^Hazard/, expanded: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 4, name: "Reduce exposure" }),
+  ).toBeVisible();
+
+  // Back keeps the area selected on the map page.
+  await page.getByRole("button", { name: "← Back to the map" }).click();
+  await page.waitForURL(/\?area=geo-in-madhya-pradesh-division-[a-z]+$/);
+  await expect(areaPanel(page, /Division$/)).toBeVisible();
   expect(api.unhandled.filter((r) => !r.includes("/learning/"))).toEqual([]);
 });
 
