@@ -158,8 +158,22 @@ puts it in the ranking's place: its risk class and rank, one sentence on its
 components ("Very high hazard and sensitivity, high exposure, and among the
 least able to cope"), four component rows, the indicators that stand out, and
 the heat-health model's estimate for it when the model is published there.
+**Why, and what to do** opens the score explained in the map's place
+(`?view=why`): the formula as live tiles, each with a line on what it
+measures and a reminder that every score is relative to the other areas
+("very high" is the top fifth, not an absolute level); then the four
+components as collapsible panels, each with its rank for that component,
+the two strongest indicators, every valued indicator's full name, unit and
+a bar against the other areas, and the action repository's published
+actions for the place matched to the component (prepare for the hazards,
+reduce exposure, protect those most sensitive, build adaptive capacity).
 **Every indicator** opens the full drill-down below the map; **← Ranking**
 goes back.
+
+A frame's page follows its newest run: a state assessed at district level
+shows its 52 districts on the map and in the ranking without the caller
+naming the level (`_run_level`); a frame with only division-level runs
+shows its divisions as before.
 
 ### Table view
 

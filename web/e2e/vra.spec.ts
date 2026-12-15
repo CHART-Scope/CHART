@@ -239,42 +239,39 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   );
   await page.screenshot({ path: `${evidence}/drilldown-math.png` });
 
-  // Indicators: raw value with unit, vintage, score, provenance and badges.
-  const table = panel.getByRole("table", { name: `Indicators for ${topName}` });
-  await expect(table.locator("thead th")).toHaveText([
-    "Indicator",
-    "Recorded value",
-    "Vintage",
-    "Relative score",
-    "Contribution",
-  ]);
-  // Grouped by component; adaptive-capacity scores measure capacity.
-  // Each group names its component and how many of its indicators have data.
-  await expect(table.locator("tbody > tr:first-child > th")).toHaveText([
+  // Indicators as the design's list: full name, a bar against the other
+  // areas, the value in its unit; period, method and source on the bar's
+  // hover, never as columns. Grouped by component; adaptive-capacity scores
+  // measure capacity.
+  const table = panel.getByRole("group", { name: `Indicators for ${topName}` });
+  await expect(table.getByRole("heading", { level: 4 })).toHaveText([
     /^Hazard\d+ of \d+ with data$/,
     /^Exposure\d+ of \d+ with data$/,
     /^Sensitivity\d+ of \d+ with data$/,
     /^Adaptive capacity\d+ of \d+ with data · scores measure capacity$/,
   ]);
-  const heat = table.getByRole("row", {
+  const heat = table.getByRole("listitem", {
     name: "Change in extreme hot days, 2015–2024 vs 1982–2011",
   });
   await expect(heat).toContainText(/-?\d+(\.\d)? days\/yr/);
   await expect(heat).toContainText("Uploaded");
-  await expect(heat).toContainText("2015-2024");
-  const density = table.getByRole("row", { name: "Population density" });
+  await expect(heat.getByRole("img")).toHaveAttribute("title", /2015-2024/);
+  await expect(heat.getByRole("img")).toHaveAccessibleName(/more raises risk$/);
+  const density = table.getByRole("listitem", { name: "Population density" });
   await expect(density).toContainText("persons/km²");
-  await expect(
-    density.getByRole("link", { name: "Census of India 2011" }),
-  ).toHaveAttribute("href", "https://example.org/test-source.csv");
+  await expect(density.getByRole("img")).toHaveAttribute(
+    "title",
+    /Census of India 2011/,
+  );
+  await expect(density.getByRole("link")).toHaveCount(0);
   // The same value everywhere scores 1 for every area, as in CEEW's workbook.
-  const plan = table.getByRole("row", { name: "Heat action plan in place" });
-  await expect(plan).toContainText("1.00");
+  const plan = table.getByRole("listitem", { name: "Heat action plan in place" });
+  await expect(plan.getByRole("img")).toHaveAccessibleName(/100% of the way/);
   await expect(plan).not.toContainText("Excluded");
   await expect(plan).toContainText("Entered by hand");
   await expect(plan).toContainText("State level");
   // Indicators without data are hidden until asked for.
-  const utci = table.getByRole("row", {
+  const utci = table.getByRole("listitem", {
     name: "Mean daily maximum heat index on heat-stress days",
   });
   await expect(utci).toHaveCount(0);
@@ -284,7 +281,7 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   await expect(utci).toContainText("Missing");
   await expect(utci).toContainText("Higher is worse");
   await expect(
-    table.getByRole("row", { name: "Women with 10+ years of schooling" }),
+    table.getByRole("listitem", { name: "Women with 10+ years of schooling" }),
   ).toContainText("Lower is worse");
   await page.screenshot({ path: `${evidence}/drilldown-desktop.png`, fullPage: true });
 
@@ -325,7 +322,7 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
     panel.getByRole("heading", { level: 2, name: "Rewa Division" }),
   ).toBeVisible();
   await expect(
-    panel.getByRole("table", { name: "Indicators for Rewa Division" }),
+    panel.getByRole("group", { name: "Indicators for Rewa Division" }),
   ).toBeVisible();
 
   // The unscored division opens too, and says why.
@@ -967,7 +964,9 @@ test("the page and the indicators card fit a phone without sideways scrolling", 
   await areaPanel(page, /Division$/)
     .getByRole("button", { name: "Every indicator" })
     .click();
-  await expect(detail(page).getByRole("table")).toBeVisible();
+  await expect(
+    detail(page).getByRole("group", { name: /^Indicators for / }),
+  ).toBeVisible();
   await expect(detail(page)).toBeInViewport();
   await noSidewaysScroll(page);
   await page.screenshot({ path: `${evidence}/drilldown-phone.png`, fullPage: true });
