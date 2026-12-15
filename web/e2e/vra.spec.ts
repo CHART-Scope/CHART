@@ -20,10 +20,13 @@ const ranking = (page: Page) => page.getByRole("list", { name: /by risk$/ });
 /** The selected area in the ranking's place. */
 const areaPanel = (page: Page, name: string | RegExp) =>
   page.getByRole("region", { name }).filter({ has: page.getByText("← Ranking") });
+/** The area's full detail: the innermost region that holds "Area detail"
+ * (the why page is itself a region around it). */
 const detail = (page: Page) =>
-  page.getByRole("region", { name: /./ }).filter({
-    has: page.getByText("Area detail", { exact: true }),
-  });
+  page
+    .getByRole("region", { name: /./ })
+    .filter({ has: page.getByText("Area detail", { exact: true }) })
+    .last();
 const card = (page: Page) =>
   page.getByRole("region", { name: "Indicator values per area" });
 
@@ -58,16 +61,9 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
       name: "Vulnerability and resilience · Madhya Pradesh",
     }),
   ).toBeVisible();
-  await expect(
-    page.getByText(
-      "Which divisions face the most climate risk to health, and why. Pick a view, then select a division.",
-    ),
-  ).toBeVisible();
-  await expect(
-    page.getByText(
-      /^Assessed 22 Oct 2026 with CEEW’s method, equal weights, \d+ indicators across 10 divisions\. Assessment by CEEW\.$/,
-    ),
-  ).toBeVisible();
+  // No lede and no footer line: the title, the summary card and the views say it all.
+  await expect(page.getByText(/Pick a view, then select/)).toHaveCount(0);
+  await expect(page.getByText(/^Assessed \d+ \w+ 20\d\d/)).toHaveCount(0);
   // The summary card: how the scored divisions split by class, and who leads.
   const summary = page.getByRole("region", {
     name: "Climate risk to health across 9 divisions",
@@ -181,15 +177,18 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
     components.getByRole("img", { name: /^Adaptive capacity/ }).locator("span"),
   ).toHaveCSS("background-color", "rgb(56, 62, 233)");
   await expect(opened).toContainText("What stands out");
-  await expect(opened.getByRole("button", { name: "Every indicator" })).toHaveCSS(
+  await expect(opened.getByRole("button", { name: "Why, and what to do" })).toHaveCSS(
     "height",
     "40px",
   );
+  await expect(opened.getByRole("button", { name: /indicator/ })).toHaveCount(0);
   await page.screenshot({ path: `${evidence}/area-panel-desktop.png`, fullPage: true });
 
-  // "Every indicator" opens the full detail below the map.
+  // "Every indicator", at the foot of the why page, opens the full detail there.
+  await opened.getByRole("button", { name: "Why, and what to do" }).click();
+  await page.waitForURL(/&view=why$/);
   await expect(page.getByText("Area detail", { exact: true })).toHaveCount(0);
-  await opened.getByRole("button", { name: "Every indicator" }).click();
+  await page.getByRole("button", { name: "Every indicator" }).click();
   const panel = detail(page);
   await expect(panel.getByRole("heading", { level: 2, name: topName })).toBeVisible();
   await expect(panel).toContainText(/Rank 1 of 9/);
@@ -315,14 +314,16 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   );
   await page.keyboard.press("Escape");
 
-  // The map opens another division; the panel follows.
+  // Back on the map, another division opens from the map; the panel follows.
+  await page.getByRole("button", { name: "← Back to the map" }).click();
+  await page.waitForURL(/\?area=geo-in-madhya-pradesh-division-[a-z]+$/);
   await page.getByRole("button", { name: /^Rewa Division: / }).click();
-  await page.waitForURL(/area=geo-in-madhya-pradesh-division-rewa/);
+  await page.waitForURL(/area=geo-in-madhya-pradesh-division-rewa$/);
   await expect(
-    panel.getByRole("heading", { level: 2, name: "Rewa Division" }),
-  ).toBeVisible();
-  await expect(
-    panel.getByRole("group", { name: "Indicators for Rewa Division" }),
+    areaPanel(page, "Rewa Division").getByRole("heading", {
+      level: 2,
+      name: "Rewa Division",
+    }),
   ).toBeVisible();
 
   // The unscored division opens too, and says why.
@@ -332,11 +333,7 @@ test("an assessed state shows its map, its ranking and one area opened up", asyn
   await expect(areaPanel(page, "Shahdol Division")).toContainText(
     "Insufficient data: a component has no indicator data for this area",
   );
-  await expect(panel).toContainText(
-    "Insufficient data: a component has no indicator data for this area",
-  );
-
-  await panel.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "← Ranking" }).click();
   await page.waitForURL(new RegExp(`/vulnerability/${MP}$`));
   await expect(page.getByText("Area detail", { exact: true })).toHaveCount(0);
 
@@ -443,8 +440,10 @@ test("vulnerability connects to the heat-health model: impact, priority and the 
     /\d+\.\d% of low birth weight here is attributable to heat/,
   );
   await areaPanel(page, /Division$/)
-    .getByRole("button", { name: "Every indicator" })
+    .getByRole("button", { name: "Why, and what to do" })
     .click();
+  await page.waitForURL(/&view=why$/);
+  await page.getByRole("button", { name: "Every indicator" }).click();
   const model = detail(page).getByRole("region", { name: "Health impact (model)" });
   await expect(model).toContainText(
     /\d+\.\d% of low birth weight here is attributable to heat/,
@@ -478,9 +477,7 @@ test("why an area scores as it does, and what to do: the formula, each component
       name: /^\w+ Division · why it ranks 1st of 9$/,
     }),
   ).toBeVisible();
-  await expect(
-    page.getByText(/“very high” means the top fifth, not an absolute level/),
-  ).toBeVisible();
+  await expect(page.getByText(/Four components multiply into one/)).toHaveCount(0);
   const formula = page.getByRole("list", { name: "How the risk score is made" });
   await expect(formula.getByRole("listitem")).toHaveCount(5);
   await expect(formula.getByRole("listitem")).toContainText([
@@ -962,8 +959,11 @@ test("the page and the indicators card fit a phone without sideways scrolling", 
   await expect(areaPanel(page, /Division$/)).toBeVisible();
   await noSidewaysScroll(page);
   await areaPanel(page, /Division$/)
-    .getByRole("button", { name: "Every indicator" })
+    .getByRole("button", { name: "Why, and what to do" })
     .click();
+  await page.waitForURL(/&view=why$/);
+  await noSidewaysScroll(page);
+  await page.getByRole("button", { name: "Every indicator" }).click();
   await expect(
     detail(page).getByRole("group", { name: /^Indicators for / }),
   ).toBeVisible();
