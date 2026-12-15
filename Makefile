@@ -163,6 +163,12 @@ web-typecheck:
 # E2E suites. Each run leaves its evidence under outputs/e2e/: JUnit for the
 # Python suites, plus Playwright's HTML report and per-test trace, screenshot
 # and video.
+WORKBOOK ?= pipelines/vra/data/mp-ceew/ceew_vra_workbook_2026-11-24.xlsx
+
+## Load CEEW's VRA workbook for Madhya Pradesh and run the assessment (DATABASE_URL from .env)
+vra-load:
+	PYTHONPATH=core $(VENV_PYTHON) -m chart.vra.load $(WORKBOOK)
+
 e2e: e2e-orchestration e2e-core e2e-access e2e-web e2e-era5 e2e-outlook
 
 # The Kenya API through HTTP and a database: the observed scorer against the

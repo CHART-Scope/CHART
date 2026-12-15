@@ -586,7 +586,7 @@ OPERATION_DOCUMENTATION: dict[
             "every scored indicator in the catalogue, the raw value and vintage "
             "used, the normalised score, weight and contribution, the source and "
             "quality flags, and why it was excluded when it was (missing, "
-            "no_data, too_few_areas, no_spread). Requires vra read at the "
+            "no_data). Requires vra read at the "
             "geography path and its frame."
         ),
         success_responses={
@@ -648,16 +648,35 @@ OPERATION_DOCUMENTATION: dict[
             )
         },
     ),
+    ("get", "/vra/{geography_id}/matrix"): OperationDocumentation(
+        summary="Read every area of a frame against every VRA indicator",
+        description=(
+            "Returns the latest assessment as a table: each child area with its "
+            "risk, class, rank and component scores, plus, for every included "
+            "catalogue indicator, the raw value, vintage and 0-1 score from the "
+            "same run, keyed by indicator code. Columns carry their component, "
+            "category, unit, direction and why the run excluded them (no_data). "
+            "An absent cell means no value, never "
+            "zero. Before any run, cells hold the newest stored values, unscored. "
+            "Requires vra read at the geography path and its frame; areas outside "
+            "the caller's places are left out."
+        ),
+        success_responses={
+            "200": (
+                "The frame, its latest run summary (or null), the indicator "
+                "columns and every readable area's scores and indicator values."
+            )
+        },
+    ),
     ("post", "/vra/{geography_id}/runs"): OperationDocumentation(
         summary="Run the vulnerability assessment for a frame's child areas",
         description=(
-            "Recomputes the climate-derived hazard indicators "
-            "from stored ERA5 months, scores every child area with method vra-v1 "
-            "(5th-95th percentile min-max, equal weights, two-thirds coverage "
-            "rule, geometric mean of hazard, exposure and vulnerability, quartile "
-            "classes) and stores the run with its bounds and input and output "
-            "hashes. Synchronous. Requires vra write at the geography path and "
-            "its frame."
+            "Scores every child area with CEEW's method, ceew-v1 (min-max "
+            "scaling, weighted component sums scaled again, vulnerability "
+            "(S + 0.001) / (AC + 0.01), risk (H + 0.001)(E + 0.001)V scaled "
+            "to 0-1, five quantile classes) and stores the run with its "
+            "weights, bounds and input and output hashes. Synchronous. "
+            "Requires vra write at the geography path and its frame."
         ),
         success_responses={
             "200": (

@@ -3485,6 +3485,54 @@
         "description": "Returns the frame's child areas with display geometry in the risk map's shape, with value_percent set to the latest VRA risk score times 100. Areas scored without enough evidence carry missing_reason insufficient_data; areas no run has covered carry not_assessed. Requires vra read at the geography path and its frame."
       }
     },
+    "/vra/{geography_id}/matrix": {
+      "get": {
+        "tags": [
+          "vra"
+        ],
+        "summary": "Read every area of a frame against every VRA indicator",
+        "operationId": "read_matrix_vra__geography_id__matrix_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "geography_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Geography Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The frame, its latest run summary (or null), the indicator columns and every readable area's scores and indicator values.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatrixResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Returns the latest assessment as a table: each child area with its risk, class, rank and component scores, plus, for every included catalogue indicator, the raw value, vintage and 0-1 score from the same run, keyed by indicator code. Columns carry their component, category, unit, direction and why the run excluded them (no_data). An absent cell means no value, never zero. Before any run, cells hold the newest stored values, unscored. Requires vra read at the geography path and its frame; areas outside the caller's places are left out."
+      }
+    },
     "/vra/{geography_id}/areas/{area_geography_id}": {
       "get": {
         "tags": [
@@ -3539,7 +3587,7 @@
             }
           }
         },
-        "description": "Returns one child area of the frame with its assessment and, for every scored indicator in the catalogue, the raw value and vintage used, the normalised score, weight and contribution, the source and quality flags, and why it was excluded when it was (missing, no_data, too_few_areas, no_spread). Requires vra read at the geography path and its frame."
+        "description": "Returns one child area of the frame with its assessment and, for every scored indicator in the catalogue, the raw value and vintage used, the normalised score, weight and contribution, the source and quality flags, and why it was excluded when it was (missing, no_data). Requires vra read at the geography path and its frame."
       }
     },
     "/vra/{geography_id}/coverage": {
@@ -3800,7 +3848,7 @@
           "vra"
         ],
         "summary": "Run the vulnerability assessment for a frame's child areas",
-        "description": "Recomputes the climate-derived hazard indicators from stored ERA5 months, scores every child area with method vra-v1 (5th-95th percentile min-max, equal weights, two-thirds coverage rule, geometric mean of hazard, exposure and vulnerability, quartile classes) and stores the run with its bounds and input and output hashes. Synchronous. Requires vra write at the geography path and its frame.",
+        "description": "Scores every child area with CEEW's method, ceew-v1 (min-max scaling, weighted component sums scaled again, vulnerability (S + 0.001) / (AC + 0.01), risk (H + 0.001)(E + 0.001)V scaled to 0-1, five quantile classes) and stores the run with its weights, bounds and input and output hashes. Synchronous. Requires vra write at the geography path and its frame.",
         "operationId": "create_run_vra__geography_id__runs_post",
         "security": [
           {
@@ -10313,6 +10361,252 @@
         ],
         "title": "MapResponse",
         "description": "A choropleth of one metric over the areas beneath a geography.\n\nDeliberately not the grid in the design references: these are\nadministrative areas carrying an area-level value. Rendering cells from an\narea value would imply a spatial resolution the model does not have."
+      },
+      "MatrixArea": {
+        "properties": {
+          "geography_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geography Id"
+          },
+          "admin_unit_id": {
+            "type": "integer",
+            "title": "Admin Unit Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "risk": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk"
+          },
+          "risk_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Class"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "components": {
+            "$ref": "#/components/schemas/Components"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/Coverage"
+          },
+          "drivers": {
+            "items": {
+              "$ref": "#/components/schemas/Driver"
+            },
+            "type": "array",
+            "title": "Drivers"
+          },
+          "missing_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Reason"
+          },
+          "values": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MatrixCell"
+            },
+            "type": "object",
+            "title": "Values"
+          }
+        },
+        "type": "object",
+        "required": [
+          "geography_id",
+          "admin_unit_id",
+          "code",
+          "name"
+        ],
+        "title": "MatrixArea"
+      },
+      "MatrixCell": {
+        "properties": {
+          "raw": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw"
+          },
+          "normalised": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Normalised"
+          },
+          "vintage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vintage"
+          }
+        },
+        "type": "object",
+        "title": "MatrixCell"
+      },
+      "MatrixIndicator": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "component": {
+            "type": "string",
+            "title": "Component"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "direction_to_risk": {
+            "type": "integer",
+            "title": "Direction To Risk"
+          },
+          "excluded_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excluded Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "component",
+          "category",
+          "unit",
+          "direction_to_risk"
+        ],
+        "title": "MatrixIndicator",
+        "description": "One column of the matrix: a catalogue indicator and how the run used it."
+      },
+      "MatrixResponse": {
+        "properties": {
+          "geography_id": {
+            "type": "string",
+            "title": "Geography Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "area_level_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area Level Label"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "indicators": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixIndicator"
+            },
+            "type": "array",
+            "title": "Indicators"
+          },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixArea"
+            },
+            "type": "array",
+            "title": "Areas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "geography_id",
+          "name",
+          "area_level_label",
+          "run",
+          "indicators",
+          "areas"
+        ],
+        "title": "MatrixResponse",
+        "description": "Every area against every included indicator, like the assessment\nworkbook: one row per area, raw values and 0-1 scores side by side."
       },
       "MemberItem": {
         "properties": {

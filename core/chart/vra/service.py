@@ -1,4 +1,4 @@
-"""VRA workflows: catalogue sync, value uploads, climate-derived hazard, runs, reads.
+"""VRA workflows: catalogue sync, value uploads, runs, reads.
 
 An assessment covers the child areas of a frame geography, framed the way the
 dashboard risk map frames them (``resolve_map_frame``): Madhya Pradesh's
@@ -20,23 +20,17 @@ import json
 import logging
 import math
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.orm import Session, defer
 
 from chart.risk.schemas import MapResponse
-from chart.vra import hot_days
 from chart.risk.service import load_map_view, resolve_map_frame
 from chart.shared.db.models import (
     AdminUnit,
     AppGeography,
-    ClimateRun,
-    DataLabel,
-    DataSource,
-    DistrictClimate,
-    DistrictClimateDay,
     VraIndicator,
     VraIndicatorValue,
     VraIngestion,
@@ -58,6 +52,10 @@ from .schemas import (
     Driver,
     IndicatorItem,
     IngestionItem,
+    MatrixArea,
+    MatrixCell,
+    MatrixIndicator,
+    MatrixResponse,
     IngestionResult,
     Rejection,
     RunSummary,
@@ -82,17 +80,6 @@ TEMPLATE_COLUMNS = (
     "example_value",
 )
 REQUIRED_COLUMNS = ("area_code", "indicator_code", "value", "vintage")
-#: Monthly ERA5 variable summed or averaged over the latest 12 complete months.
-COMPUTED_HAZARD = {
-    "haz.heatwave_days_12m": ("heatwave_days", "sum"),
-    "haz.tmax_monthly_max_12m": ("tmax_monthly_max_c", "mean"),
-}
-WINDOW_MONTHS = 12
-#: Hot-day indices from the daily maxima (``hot_days``): code -> percentile.
-DAILY_HAZARD = {
-    "haz.extreme_hot_days_change": 95.0,
-    "haz.very_hot_days_change": 90.0,
-}
 
 
 class VraError(Exception):
@@ -132,6 +119,13 @@ def sync_catalogue(session: Session) -> int:
             setattr(row, name, item[name])
         row.catalogue_version = version
         row.synced_at = now
+    listed = {item["code"] for item in raw["indicators"]}
+    for code, row in existing.items():
+        if code not in listed and row.status != "dropped":
+            # Kept for the values and runs that reference it; never scored again.
+            row.status = "dropped"
+            row.catalogue_version = version
+            row.synced_at = now
     session.flush()
     return len(raw["indicators"])
 
@@ -156,6 +150,12 @@ def _value_schemas() -> dict[str, ValueSchema]:
     }
 
 
+def _weights() -> dict[str, float]:
+    """Per-indicator weights from the catalogue (CEEW's PCA weights once set)."""
+    raw = json.loads(CATALOGUE_PATH.read_text(encoding="utf-8"))
+    return {item["code"]: float(item.get("weight", 1.0)) for item in raw["indicators"]}
+
+
 def _uploadable(indicator: VraIndicator) -> bool:
     return indicator.route != "computed" and indicator.status != "dropped"
 
@@ -177,6 +177,8 @@ def list_indicators(session: Session) -> list[IndicatorItem]:
             value_schema=rules[row.code],
         )
         for row in _catalogue(session)
+        # Retired codes stay in the database for old values and runs only.
+        if row.code in rules
     ]
 
 
@@ -204,6 +206,8 @@ def frame_areas(
         parents = _descendant_ids(session, frame)
     rows = session.execute(
         select(AdminUnit, AppGeography)
+        # Full-resolution boundaries (megabytes per frame) are never read here.
+        .options(defer(AdminUnit.boundary))
         .join(AppGeography, AppGeography.id == AdminUnit.app_geography_id)
         .where(AppGeography.parent_id.in_(parents))
         .order_by(AppGeography.sort_order, AdminUnit.name)
@@ -277,201 +281,6 @@ def _upsert_value(session: Session, **fields) -> None:
     for name, value in fields.items():
         setattr(row, name, value)
     row.updated_at = datetime.now(timezone.utc)
-
-
-# --- computed hazard -------------------------------------------------------
-
-
-def _shift_months(month: date, delta: int) -> date:
-    index = month.year * 12 + month.month - 1 + delta
-    return date(index // 12, index % 12 + 1, 1)
-
-
-def refresh_computed_hazard(session: Session, unit_ids: list[int]) -> None:
-    """Recompute the climate-derived hazard indicators from ``district_climate``.
-
-    The window is the 12 months ending at the latest complete observed month
-    held for any area in the frame, so every area is measured over the same
-    months. An area missing any month in that window gets no value (and any
-    older window's value is removed), rather than a value over fewer months.
-    Sample (fixture) data is never used.
-    """
-
-    indicators = {
-        row.code: row
-        for row in session.scalars(
-            select(VraIndicator).where(VraIndicator.code.in_(COMPUTED_HAZARD))
-        )
-    }
-    for code, (variable, how) in COMPUTED_HAZARD.items():
-        indicator = indicators.get(code)
-        if indicator is None or not unit_ids:
-            continue
-        rows = session.execute(
-            select(DistrictClimate, ClimateRun, DataSource.source_uri)
-            .join(ClimateRun, ClimateRun.id == DistrictClimate.climate_run_id)
-            .join(DataSource, DataSource.id == ClimateRun.data_source_id)
-            .where(
-                DistrictClimate.admin_unit_id.in_(unit_ids),
-                DistrictClimate.variable == variable,
-                ClimateRun.tier == "observed",
-                ClimateRun.data_label != DataLabel.sample,
-            )
-            .order_by(ClimateRun.generated_at.desc().nulls_last(), ClimateRun.id.desc())
-        ).all()
-        # Newest run wins for each area and month.
-        months: dict[
-            tuple[int, date], tuple[DistrictClimate, ClimateRun, str | None]
-        ] = {}
-        for climate, run, source_uri in rows:
-            complete = (
-                climate.observed_days is None
-                or climate.expected_days is None
-                or climate.observed_days == climate.expected_days
-            )
-            if complete:
-                months.setdefault(
-                    (climate.admin_unit_id, climate.period_month),
-                    (climate, run, source_uri),
-                )
-        end = max((month for _, month in months), default=None)
-        window = (
-            [_shift_months(end, -offset) for offset in range(WINDOW_MONTHS - 1, -1, -1)]
-            if end is not None
-            else []
-        )
-        vintage = f"{window[0]:%Y-%m}/{window[-1]:%Y-%m}" if window else None
-        session.execute(
-            delete(VraIndicatorValue).where(
-                VraIndicatorValue.indicator_id == indicator.id,
-                VraIndicatorValue.admin_unit_id.in_(unit_ids),
-                VraIndicatorValue.vintage != (vintage or ""),
-            )
-        )
-        if vintage is None:
-            continue
-        for unit_id in unit_ids:
-            found = [months.get((unit_id, month)) for month in window]
-            if any(item is None for item in found):
-                continue
-            series = [item[0].value for item in found if item is not None]
-            last = found[-1]
-            assert last is not None
-            _, run, source_uri = last
-            _upsert_value(
-                session,
-                indicator_id=indicator.id,
-                admin_unit_id=unit_id,
-                vintage=vintage,
-                value=sum(series) if how == "sum" else sum(series) / len(series),
-                method="computed",
-                quality_flags={
-                    "months": WINDOW_MONTHS,
-                    "variable": variable,
-                    "aggregation": how,
-                    "climate_run_ids": sorted(
-                        {item[1].id for item in found if item is not None}
-                    ),
-                },
-                source_name=run.source_name,
-                source_url=source_uri,
-                notes=None,
-                ingestion_id=None,
-                climate_run_id=run.id,
-            )
-    _refresh_hot_days(session, unit_ids)
-    session.flush()
-
-
-def _refresh_hot_days(session: Session, unit_ids: list[int]) -> None:
-    """Change in hot days, 2015-2024 against 1982-2011, from daily maxima.
-
-    Reads the stored ERA5 daily maxima (newest observed run per day, never
-    sample data). An area without most of both periods gets no value, and
-    a value from an older vintage is removed.
-    """
-
-    indicators = {
-        row.code: row
-        for row in session.scalars(
-            select(VraIndicator).where(VraIndicator.code.in_(DAILY_HAZARD))
-        )
-    }
-    if not indicators or not unit_ids:
-        return
-    rows = session.execute(
-        select(
-            DistrictClimateDay.admin_unit_id,
-            DistrictClimateDay.period_date,
-            DistrictClimateDay.value,
-            ClimateRun.id,
-            ClimateRun.source_name,
-            DataSource.source_uri,
-        )
-        .join(ClimateRun, ClimateRun.id == DistrictClimateDay.climate_run_id)
-        .join(DataSource, DataSource.id == ClimateRun.data_source_id)
-        .where(
-            DistrictClimateDay.admin_unit_id.in_(unit_ids),
-            DistrictClimateDay.variable == "tmax_c",
-            ClimateRun.tier == "observed",
-            ClimateRun.data_label != DataLabel.sample,
-        )
-        .order_by(ClimateRun.generated_at.desc().nulls_last(), ClimateRun.id.desc())
-    ).all()
-    daily: dict[int, dict[date, float]] = {}
-    runs: dict[int, set[int]] = {}
-    source: tuple[str | None, str | None] = (None, None)
-    for unit_id, day, value, run_id, source_name, source_uri in rows:
-        series = daily.setdefault(unit_id, {})
-        if day not in series:
-            series[day] = value
-            runs.setdefault(unit_id, set()).add(run_id)
-            source = (source_name, source_uri)
-    vintage = (
-        f"{hot_days.RECENT_YEARS.start}-{hot_days.RECENT_YEARS.stop - 1}"
-        f" vs {hot_days.BASELINE_YEARS.start}-{hot_days.BASELINE_YEARS.stop - 1}"
-    )
-    for code, percentile in DAILY_HAZARD.items():
-        indicator = indicators.get(code)
-        if indicator is None:
-            continue
-        session.execute(
-            delete(VraIndicatorValue).where(
-                VraIndicatorValue.indicator_id == indicator.id,
-                VraIndicatorValue.admin_unit_id.in_(unit_ids),
-                VraIndicatorValue.vintage != vintage,
-            )
-        )
-        for unit_id in unit_ids:
-            found = hot_days.hot_days_change(daily.get(unit_id, {}), percentile)
-            if found is None:
-                session.execute(
-                    delete(VraIndicatorValue).where(
-                        VraIndicatorValue.indicator_id == indicator.id,
-                        VraIndicatorValue.admin_unit_id == unit_id,
-                    )
-                )
-                continue
-            _upsert_value(
-                session,
-                indicator_id=indicator.id,
-                admin_unit_id=unit_id,
-                vintage=vintage,
-                value=found.pop("value"),
-                method="computed",
-                quality_flags={
-                    **found,
-                    "variable": "tmax_c",
-                    "percentile": percentile,
-                    "window_days": 2 * hot_days.WINDOW_DAYS + 1,
-                    "climate_run_ids": sorted(runs.get(unit_id, ())),
-                },
-                source_name=source[0],
-                source_url=source[1],
-                notes=None,
-                ingestion_id=None,
-                climate_run_id=max(runs[unit_id]),
-            )
 
 
 # --- uploads ---------------------------------------------------------------
@@ -737,12 +546,11 @@ def run_assessment(
     user_id: str | None,
     level: str | None = None,
 ) -> AssessmentResponse:
-    """Refresh computed hazard, score the frame's areas and store the run."""
+    """Score the frame's areas with CEEW's method and store the run."""
 
     frame, area_rows = frame_areas(session, geography_id, level)
     catalogue = _catalogue(session)
     unit_ids = [unit.id for unit, _ in area_rows]
-    refresh_computed_hazard(session, unit_ids)
 
     included = [row for row in catalogue if row.status == "included"]
     latest = _latest_values(session, unit_ids)
@@ -758,9 +566,15 @@ def run_assessment(
                     stored.vintage,
                     stored.value,
                 ]
+    weights = _weights()
     result = scoring.score(
         [
-            scoring.Indicator(row.code, row.component, row.direction_to_risk)
+            scoring.Indicator(
+                row.code,
+                row.component,
+                row.direction_to_risk,
+                weights.get(row.code, 1.0),
+            )
             for row in included
         ],
         unit_ids,
@@ -772,7 +586,13 @@ def run_assessment(
             "method_version": scoring.METHOD_VERSION,
             "params": scoring.PARAMS,
             "indicators": [
-                [row.code, row.component, row.direction_to_risk] for row in included
+                [
+                    row.code,
+                    row.component,
+                    row.direction_to_risk,
+                    weights.get(row.code, 1.0),
+                ]
+                for row in included
             ],
             "values": inputs,
         }
@@ -800,8 +620,10 @@ def run_assessment(
         catalogue_version=catalogue_version,
         params={
             **scoring.PARAMS,
+            "weights": {row.code: weights.get(row.code, 1.0) for row in included},
             "bounds": result.bounds,
-            "class_breaks": result.class_breaks,
+            "class_breaks": _class_breaks(result),
+            "raw": {codes[a]: x for a, x in result.raw.items()},
             "scored_indicators": result.scored_indicators,
             "area_count": len(unit_ids),
             # None: the frame's children; else every area of this level below.
@@ -847,6 +669,22 @@ def run_assessment(
             )
     session.commit()
     return load_assessment(session, geography_id, level)
+
+
+def _weights_label(weights: object) -> str:
+    """'equal' unless a run used other weights (older runs stored the label)."""
+    if isinstance(weights, dict):
+        return "equal" if all(w == 1.0 for w in weights.values()) else "weighted"
+    return str(weights or "equal")
+
+
+def _class_breaks(result: scoring.Assessment) -> list[float]:
+    """The lowest risk in each class above the bottom one, highest class last."""
+    lows: dict[str, float] = {}
+    for area in result.areas.values():
+        if area.risk_class and area.risk is not None:
+            lows[area.risk_class] = min(lows.get(area.risk_class, 1.0), area.risk)
+    return [lows[c] for c in reversed(scoring.CLASSES[:-1]) if c in lows]
 
 
 # --- reads -----------------------------------------------------------------
@@ -927,10 +765,7 @@ def _driver_scores(
             VraResultIndicator.normalised,
         )
         .join(VraIndicator, VraIndicator.id == VraResultIndicator.indicator_id)
-        .where(
-            VraResultIndicator.run_id == run_id,
-            VraResultIndicator.normalised >= scoring.DRIVER_THRESHOLD,
-        )
+        .where(VraResultIndicator.run_id == run_id)
     ).all()
     return {(unit_id, code): value for unit_id, code, value in rows}
 
@@ -973,7 +808,7 @@ def load_assessment(
                 id=run.id,
                 created_at=run.created_at,
                 method_version=run.method_version,
-                weights=run.params.get("weights", "equal"),
+                weights=_weights_label(run.params.get("weights")),
                 area_count=len(stored),
                 indicator_count=len(run.params.get("scored_indicators", [])),
                 class_breaks=run.params.get("class_breaks", []),
@@ -1073,6 +908,75 @@ def load_area(
     )
 
 
+def load_matrix(session: Session, geography_id: str) -> MatrixResponse:
+    """The assessment as a table: each area's scores plus every included
+    indicator's raw value and 0-1 score from the same run. Without a run,
+    the newest uploaded or computed values, unscored."""
+
+    assessment = load_assessment(session, geography_id)
+    included = [row for row in _catalogue(session) if row.status == "included"]
+    bounds = (
+        {}
+        if assessment.run is None
+        else (session.get(VraRun, assessment.run.id).params.get("bounds", {}))
+    )
+    cells: dict[tuple[int, str], MatrixCell] = {}
+    if assessment.run is not None:
+        for unit_id, code, raw, normalised, vintage in session.execute(
+            select(
+                VraResultIndicator.admin_unit_id,
+                VraIndicator.code,
+                VraResultIndicator.raw,
+                VraResultIndicator.normalised,
+                VraResultIndicator.vintage,
+            )
+            .join(VraIndicator, VraIndicator.id == VraResultIndicator.indicator_id)
+            .where(VraResultIndicator.run_id == assessment.run.id)
+        ):
+            if raw is not None or normalised is not None:
+                cells[(unit_id, code)] = MatrixCell(
+                    raw=raw, normalised=normalised, vintage=vintage
+                )
+    else:
+        by_id = {row.id: row.code for row in included}
+        latest = _latest_values(session, [a.admin_unit_id for a in assessment.areas])
+        for (indicator_id, unit_id), value in latest.items():
+            if indicator_id in by_id:
+                cells[(unit_id, by_id[indicator_id])] = MatrixCell(
+                    raw=value.value, vintage=value.vintage
+                )
+    codes = {row.code for row in included}
+    return MatrixResponse(
+        geography_id=assessment.geography_id,
+        name=assessment.name,
+        area_level_label=assessment.area_level_label,
+        run=assessment.run,
+        indicators=[
+            MatrixIndicator(
+                code=row.code,
+                name=row.name,
+                component=row.component,
+                category=row.category,
+                unit=row.unit,
+                direction_to_risk=row.direction_to_risk,
+                excluded_reason=(bounds.get(row.code) or {}).get("excluded_reason"),
+            )
+            for row in included
+        ],
+        areas=[
+            MatrixArea(
+                **area.model_dump(),
+                values={
+                    code: cell
+                    for (unit_id, code), cell in cells.items()
+                    if unit_id == area.admin_unit_id and code in codes
+                },
+            )
+            for area in assessment.areas
+        ],
+    )
+
+
 def load_map(session: Session, geography_id: str) -> MapResponse:
     """The risk map's shapes, shaded by VRA risk from the frame's latest run."""
 
@@ -1146,6 +1050,7 @@ def load_coverage(
                 updated_at=updated.get(row.id),
             )
             for row in _catalogue(session)
+            if row.code in rules
         ],
         ingestions=[
             IngestionItem(
