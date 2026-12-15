@@ -39,13 +39,11 @@ const NAV: readonly NavDefinition[] = [
   },
   {
     id: "vulnerability",
-    label: "Vulnerability",
+    label: "Vulnerability & resilience",
     icon: "alert-triangle",
     href: "/vulnerability",
     requiredModule: "vra",
     requiresGeographyScope: true,
-    // Not in the sidebar for now; remove this line to bring it back.
-    hiddenFromSidebar: true,
   },
   {
     id: "settings",

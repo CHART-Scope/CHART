@@ -972,10 +972,18 @@ def test_districts_are_compared_across_the_state_and_read_per_division(
         assert set(areas) == {codes[name] for name in names}
         for code, area in areas.items():
             assert area["value_percent"] == pytest.approx(by_code[code]["risk"] * 100)
-    # The state's own map still shows its divisions, which this run did not
-    # score, rather than borrowing district results.
+    # The state's own page follows its newest run: it shows the districts the
+    # run scored, on the map and in the assessment, without naming the level.
     state = as_user(PLANNER).get(f"/vra/{MP}/map").json()
-    assert {a["missing_reason"] for a in state["areas"]} == {"not_assessed"}
+    assert {a["code"] for a in state["areas"]} == set(codes.values())
+    assert all(a["value_percent"] is not None for a in state["areas"])
+    page = as_user(PLANNER).get(f"/vra/{MP}/assessment").json()
+    assert page["run"]["id"] == run.json()["run"]["id"]
+    assert {a["code"] for a in page["areas"]} == set(codes.values())
+    assert page["area_level_label"] == "District"
+    one = next(a for a in page["areas"] if a["rank"] == 1)
+    opened = as_user(PLANNER).get(f"/vra/{MP}/areas/{one['geography_id']}")
+    assert opened.status_code == 200, opened.text
 
 
 # --- CEEW's own workbook ---------------------------------------------------
