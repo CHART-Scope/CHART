@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             f"{run.indicator_count} indicators scored"
         )
         ranked = sorted(
-            (a for a in assessment.areas if a.rank is not None), key=lambda a: a.rank
+            (a for a in assessment.areas if a.rank is not None), key=lambda a: a.rank or 0
         )
         for area in ranked[:10]:
             print(
