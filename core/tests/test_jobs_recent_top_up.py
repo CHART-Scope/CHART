@@ -22,7 +22,6 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-import dagster as dg
 import numpy as np
 import pandas as pd
 import pytest
@@ -48,15 +47,11 @@ from chart.shared.db.models import (
     DistrictClimateDay,
     Geography,
 )
-from chart_pipeline.definitions import (
-    climate_ingestion_job,
-    pending_climate_ingestions_sensor,
-    recent_climate_months_sensor,
-)
+from chart.jobs.worker import Worker
 from era5_heat.cds_client import cache_key
 
 ROOT = Path(__file__).resolve().parents[2]
-EVIDENCE = ROOT / "outputs/e2e/orchestration/recent-climate-top-up"
+EVIDENCE = ROOT / "outputs/e2e/jobs/recent-climate-top-up"
 #: Every hour at 33 deg C: above Nairobi's 32 deg C threshold, below the
 #: 35 deg C CHART default and Mombasa's 36 deg C.
 TMAX_K = 306.15
@@ -135,7 +130,10 @@ def session_factory(tmp_path, monkeypatch):
                 )
             )
         session.commit()
-    with patch("chart_pipeline.definitions.get_session_factory", return_value=factory):
+    with (
+        patch("chart.jobs.worker.get_session_factory", return_value=factory),
+        patch("chart.jobs.climate_pull.get_session_factory", return_value=factory),
+    ):
         yield factory
 
 
@@ -218,26 +216,19 @@ def test_missing_recent_months_are_pulled_with_each_places_threshold(
 ):
     months = recent_complete_months(date.today(), count=2)
     _cache_grid(tmp_path / "cache", months)
-    instance = dg.DagsterInstance.ephemeral()
+    worker = Worker(worker_id="test-worker", heartbeat_path=tmp_path / "heartbeat")
+    worker._last_forecast_check = worker.clock()  # the forecast is not under test
 
-    queued = list(
-        recent_climate_months_sensor(dg.build_sensor_context(instance=instance))
-    )
-    assert len(queued) == 1 and isinstance(queued[0], dg.SkipReason)
+    # The first tick queues the missing months and starts the pull.
+    started = worker.tick()
+    assert started["top_ups"] == 1 and started["pulls"] == 1
+    worker.wait()
     with session_factory() as session:
         (job,) = session.scalars(select(ClimateIngestionJob)).all()
         assert (job.country_code, job.requested_by_user_id) == ("KE", TOP_UP_REQUESTER)
         assert job.months == [month.strftime("%Y-%m") for month in months]
         # Only the configured places count towards the pull.
         assert job.areas_total == 3
-
-    (request,) = pending_climate_ingestions_sensor(
-        dg.build_sensor_context(instance=instance)
-    )
-    result = climate_ingestion_job.execute_in_process(
-        run_config=request.run_config, tags=request.tags, instance=instance
-    )
-    assert result.success
 
     held = _held(session_factory)
     record = {
@@ -261,11 +252,10 @@ def test_missing_recent_months_are_pulled_with_each_places_threshold(
         job = session.scalars(select(ClimateIngestionJob)).one()
         assert (job.status, job.areas_done) == ("completed", 3)
 
-    # Once held, the next evaluation queues nothing.
-    again = list(
-        recent_climate_months_sensor(dg.build_sensor_context(instance=instance))
-    )
-    assert again[0].skip_message == "Recent climate months are already held."
+    # Once held, the next check queues nothing.
+    worker.top_up_every = timedelta(0)
+    again = worker.tick()
+    assert again["top_ups"] == 0 and again["pulls"] == 0
     with session_factory() as session:
         assert len(session.scalars(select(ClimateIngestionJob)).all()) == 1
     record["result"] = "passed"

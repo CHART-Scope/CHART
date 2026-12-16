@@ -41,16 +41,10 @@ x-python-environment: &python-environment
   # Named so provenance can point at the bucket a published file came from.
   MODEL_BUCKET: ${MODEL_BUCKET:-chart-predictive-models}
 
-x-dagster-environment: &dagster-environment
+x-worker-environment: &worker-environment
   <<: *python-environment
-  DAGSTER_HOME: /opt/dagster/dagster_home
-  DAGSTER_POSTGRES_HOST: chart-postgres
-  DAGSTER_POSTGRES_PORT: "5432"
-  DAGSTER_POSTGRES_USER: chart
-  DAGSTER_POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-  DAGSTER_POSTGRES_DB: chart_dagster
   CLIMATE_OUTPUT_DIR: /opt/chart/data/climate
-  # Retain raw grids across code-container replacements so new areas can be
+  # Retain raw grids across container replacements so new areas can be
   # derived without downloading the same country and months again.
   ERA5_CACHE_DIR: /opt/chart/data/climate/era5-cache
   # Grids already retained by any CHART install, read with the instance role
@@ -315,125 +309,37 @@ services:
       timeout: 5s
       retries: 20
 
-  chart-dagster-migrate:
+  # The one background process: scores queued prediction requests, runs
+  # operator and automatic climate pulls, rebuilds the seasonal forecast
+  # (core/chart/jobs). It needs the model service for scoring and writes the
+  # forecast under /models/forecasts, so that mount is writable.
+  chart-worker:
     image: ${IMAGE_PREFIX:-ghcr.io/chart-scope/chart}-core:${IMAGE_TAG:-dev}
-    restart: "no"
-    labels:
-      chart.release: ${IMAGE_TAG:-dev}
-    depends_on:
-      chart-db-prepare:
-        condition: service_completed_successfully
-    environment:
-      <<: *dagster-environment
-    command: ["dagster", "instance", "migrate"]
-
-  # One long-lived code server for the daemon and the webserver. Given `-m`,
-  # each of them spawned its own and the daemon replaced its copy every one to
-  # two minutes, re-importing the pipeline each time: 90-180% of the server's
-  # two CPUs with nothing queued (measured 2026-10-16). Runs are launched from
-  # here, so it carries the daemon's environment and volumes.
-  chart-dagster-code:
-    image: ${IMAGE_PREFIX:-ghcr.io/chart-scope/chart}-core:${IMAGE_TAG:-dev}
-    container_name: chart-dagster-code
+    container_name: chart-worker
     restart: unless-stopped
     depends_on:
-      chart-dagster-migrate:
-        condition: service_completed_successfully
       chart-migrate:
         condition: service_completed_successfully
-    environment:
-      <<: *dagster-environment
-    volumes:
-      - chart-dagster-storage:/opt/dagster/storage
-      - chart-climate-data:/opt/chart/data/climate
-      # The model configuration (outlooks/index.json) decides which places a
-      # climate pull derives; the seasonal forecast job saves its scores under
-      # /models/forecasts, so the mount is writable.
-      - chart-lbw-model:/models
-    command:
-      [
-        "dagster",
-        "code-server",
-        "start",
-        "-h",
-        "0.0.0.0",
-        "-p",
-        "4000",
-        "-m",
-        "chart_pipeline.definitions",
-        "--location-name",
-        "chart_pipeline",
-      ]
-    healthcheck:
-      test: ["CMD", "dagster", "api", "grpc-health-check", "-p", "4000"]
-      interval: 10s
-      timeout: 10s
-      retries: 18
-
-  chart-dagster-webserver:
-    image: ${IMAGE_PREFIX:-ghcr.io/chart-scope/chart}-core:${IMAGE_TAG:-dev}
-    container_name: chart-dagster-webserver
-    restart: unless-stopped
-    depends_on:
-      chart-dagster-code:
+      chart-lbw:
         condition: service_healthy
     environment:
-      <<: *dagster-environment
+      <<: *worker-environment
     volumes:
-      - chart-dagster-storage:/opt/dagster/storage
       - chart-climate-data:/opt/chart/data/climate
-    ports:
-      - 127.0.0.1:3000:3000
-    command:
-      [
-        "dagster-webserver",
-        "-h",
-        "0.0.0.0",
-        "-p",
-        "3000",
-        "--grpc-host",
-        "chart-dagster-code",
-        "--grpc-port",
-        "4000",
-      ]
+      - chart-lbw-model:/models
+    command: ["chart-worker"]
     healthcheck:
+      # The worker touches this file on every tick (every few seconds).
       test:
         [
           "CMD",
           "python",
           "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/server_info')",
+          "import os,sys,time; sys.exit(0 if time.time()-os.stat('/tmp/chart-worker-heartbeat').st_mtime < 120 else 1)",
         ]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 20
-
-  chart-dagster-daemon:
-    image: ${IMAGE_PREFIX:-ghcr.io/chart-scope/chart}-core:${IMAGE_TAG:-dev}
-    container_name: chart-dagster-daemon
-    restart: unless-stopped
-    depends_on:
-      chart-dagster-code:
-        condition: service_healthy
-    environment:
-      <<: *dagster-environment
-    volumes:
-      - chart-dagster-storage:/opt/dagster/storage
-      - chart-climate-data:/opt/chart/data/climate
-    command:
-      [
-        "dagster-daemon",
-        "run",
-        "--grpc-host",
-        "chart-dagster-code",
-        "--grpc-port",
-        "4000",
-      ]
-    healthcheck:
-      test: ["CMD", "dagster-daemon", "liveness-check"]
-      interval: 10s
-      timeout: 10s
-      retries: 12
+      retries: 3
 
   chart-caddy:
     image: caddy:2.10-alpine
@@ -470,8 +376,6 @@ volumes:
     name: chart-postgres-data
   chart-lbw-model:
     name: chart-lbw-model
-  chart-dagster-storage:
-    name: chart-dagster-storage
   chart-climate-data:
     name: chart-climate-data
   chart-caddy-data:

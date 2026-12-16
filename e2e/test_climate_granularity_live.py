@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 
-import dagster as dg
 from geoalchemy2.shape import from_shape
 import numpy as np
 import pandas as pd
@@ -27,12 +26,9 @@ from chart.shared.db.models import (
     Geography,
     Provenance,
 )
-from chart_pipeline.definitions import climate_ingestion_job
+from chart.jobs.climate_pull import run_climate_ingestion
 from era5_heat import CELL_CENTRE, CELL_OVERLAP
 from era5_heat.cds_client import DATASET, build_request, cache_key
-
-# Reuse the same actual sensor invocation as the interruption regressions.
-from test_climate_recovery_live import dispatch
 
 
 def add_area(session, geography_id, *, child=False):
@@ -141,7 +137,7 @@ def test_country_pull_reuses_acquisition_for_new_fine_area(
             geography_id = geography.id
             parent_id = add_area(session, geography_id)
 
-        def pull(instance, expected_areas, expected_done=None):
+        def pull(worker_id, expected_areas, expected_done=None):
             response = client.post(
                 "/climate/ingestion-jobs",
                 json={"country_code": "ZZ", "months": ["2025-01"]},
@@ -151,18 +147,9 @@ def test_country_pull_reuses_acquisition_for_new_fine_area(
             queued = response.json()
             assert queued["status"] == "queued"
             assert queued["areas_total"] == expected_areas
-            request = next(
-                item
-                for item in dispatch(instance)
-                if isinstance(item, dg.RunRequest)
-                and item.tags["climate_ingestion_job_id"] == str(queued["id"])
+            assert run_climate_ingestion(
+                queued["id"], "ZZ", ["2025-01"], worker_id=worker_id
             )
-            result = climate_ingestion_job.execute_in_process(
-                instance=instance,
-                run_config=request.run_config,
-                tags=request.tags,
-            )
-            assert result.success
             response = client.get(
                 "/climate/ingestion-jobs",
                 params={"country_code": "ZZ"},
@@ -178,7 +165,7 @@ def test_country_pull_reuses_acquisition_for_new_fine_area(
             with factory() as session:
                 saved = session.get(ClimateIngestionJob, queued["id"])
                 run = session.get(ClimateRun, saved.climate_run_id)
-                assert saved.dagster_run_id == result.run_id
+                assert saved.dagster_run_id == worker_id
                 assert run.raw_object_uri == str(raw)
                 assert run.downscaling_method == "none"
                 record = {
@@ -207,16 +194,14 @@ def test_country_pull_reuses_acquisition_for_new_fine_area(
                     )
                 }
 
-        dagster_home = tmp_path / "dagster"
-        dagster_home.mkdir()
-        with dg.DagsterInstance.local_temp(str(dagster_home)) as instance:
-            first = pull(instance, 1)
+        if True:
+            first = pull("e2e-worker-1", 1)
             first_values = persisted_values(first["run_id"])
             assert first_values[parent_id][1:] == (CELL_CENTRE, 31, 31)
             np.testing.assert_allclose(first_values[parent_id][0], 27.0)
             with factory() as session, session.begin():
                 child_id = add_area(session, geography_id, child=True)
-            second = pull(instance, 2)
+            second = pull("e2e-worker-2", 2)
             assert second["run_id"] == first["run_id"]
             assert second["raw_object_hash"] == first["raw_object_hash"]
             with factory() as session:
@@ -239,7 +224,7 @@ def test_country_pull_reuses_acquisition_for_new_fine_area(
             assert values[child_id][1:] == (CELL_OVERLAP, 31, 31)
             np.testing.assert_allclose(values[child_id][0], 27.0)
             assert persisted_values(first["run_id"]) == first_values
-            third = pull(instance, 2)
+            third = pull("e2e-worker-3", 2)
             assert third["run_id"] == first["run_id"]
             assert third["raw_object_hash"] == second["raw_object_hash"]
             assert persisted_values(child_run_id) == values
@@ -325,10 +310,7 @@ def test_country_pull_reuses_acquisition_for_new_fine_area(
         truncated.t2m.attrs["units"] = "K"
         truncated.to_netcdf(raw, engine="netcdf4")
         truncated.close()
-        truncated_home = tmp_path / "truncated-dagster"
-        truncated_home.mkdir()
-        with dg.DagsterInstance.local_temp(str(truncated_home)) as instance:
-            partial = pull(instance, 2, expected_done=1)
+        partial = pull("e2e-worker-4", 2, expected_done=1)
         assert partial["raw_object_hash"] != first["raw_object_hash"]
         assert set(persisted_values(partial["run_id"])) == {parent_id}
         np.testing.assert_allclose(

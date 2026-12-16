@@ -12,7 +12,7 @@ import { startPolling } from "./polling";
 
 /**
  * Background work the server runs for this installation - today the
- * country-wide climate pulls that Dagster executes - held once per tab.
+ * country-wide climate pulls the worker executes - held once per tab.
  *
  * The top bar's drawer, the Jobs tab and the Data tab all read this store, so
  * they agree with each other and a single poll serves them all. It polls only

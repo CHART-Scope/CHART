@@ -20,7 +20,6 @@ def main() -> None:
     ) as connection:
         with connection.cursor() as cursor:
             ensure_role(cursor, "chart_keycloak", password)
-            ensure_database(cursor, "chart_dagster", user)
             ensure_database(cursor, "chart_keycloak", "chart_keycloak")
 
 

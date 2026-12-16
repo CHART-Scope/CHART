@@ -22,7 +22,7 @@ For a reference that works without starting CHART, use the published
 
 1. The user selects a supported place and a planner-friendly time option.
 2. `POST /climate/predict` saves the request and returns its ID.
-3. Dagster gets the three required monthly temperatures.
+3. The worker gets the three required monthly temperatures.
 4. CHART checks and saves the exact data used.
 5. The model registered for that place calculates only the windows explicitly
    validated in its model-area mapping.
@@ -75,8 +75,8 @@ flowchart LR
     client["Web app or API client"]
     api["FastAPI<br/>validate and enqueue"]
     requests[("Postgres<br/>prediction_request")]
-    sensor["Dagster sensor"]
-    job["Dagster prediction job"]
+    sensor["Worker"]
+    job["Prediction run"]
     climate[("Postgres<br/>district_climate")]
     era5["ERA5 asset<br/>only if data is missing"]
     lbw["LBW Plumber service<br/>versioned R model"]
@@ -105,18 +105,18 @@ flowchart LR
 ```
 
 Sending the same request again reuses the saved work. A failed request can be
-retried. Postgres stores the request and result; Dagster runs the background
+retried. Postgres stores the request and result; the worker runs the background
 work.
 
 A next-hot-season request beyond the current C3S range returns `waiting` and an
-`available_from` date. It remains saved. Dagster changes it to `queued` when the
+`available_from` date. It remains saved. The worker changes it to `queued` when the
 real seasonal forecast can cover the three months.
 
 ## What the result proves
 
 The completed response includes:
 
-- the request ID and Dagster run ID;
+- the request ID and worker run ID;
 - all three temperatures and months;
 - source name, source link, issue time, download time, raw-file location, and
   raw-file hash;
