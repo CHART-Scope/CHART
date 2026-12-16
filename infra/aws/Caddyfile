@@ -26,6 +26,12 @@
 			reverse_proxy chart-core:3210
 		}
 
+		# Large media synced from the private model bucket (chart-model-sync).
+		handle_path /model-media/* {
+			root * /models/media
+			file_server
+		}
+
 		handle {
 			reverse_proxy chart-web:3100
 		}

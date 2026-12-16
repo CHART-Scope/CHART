@@ -82,3 +82,12 @@ pipelines/models/outlooks/
 
 # Isolated live E2E browser build
 web/.next-outlook-e2e/
+
+# Terraform (infra/aws/terraform): local provider cache, plans and any local state
+.terraform/
+*.tfplan
+*.tfstate
+*.tfstate.*
+
+# Local working notes and scratch exports, never part of the repository
+reports/

@@ -35,8 +35,11 @@ x-python-environment: &python-environment
   OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
   CHART_INSIGHT_MODELS: ${CHART_INSIGHT_MODELS:-}
   CHART_RECOMMENDER_URL: ${CHART_RECOMMENDER_URL:-}
-  # Published actions (docs/actions.md). Empty uses the bundled copy only.
-  CHART_ACTIONS_URL: ${CHART_ACTIONS_URL-https://chart-actions-repository.s3.eu-north-1.amazonaws.com/v1/actions.json}
+  # Published actions (docs/actions.md), read from the private feed bucket
+  # with the instance role. Empty uses the bundled copy only.
+  CHART_ACTIONS_URL: ${CHART_ACTIONS_URL-s3://chart-actions-repository/v1/actions.json}
+  # Named so provenance can point at the bucket a published file came from.
+  MODEL_BUCKET: ${MODEL_BUCKET:-chart-predictive-models}
 
 x-dagster-environment: &dagster-environment
   <<: *python-environment
@@ -50,6 +53,9 @@ x-dagster-environment: &dagster-environment
   # Retain raw grids across code-container replacements so new areas can be
   # derived without downloading the same country and months again.
   ERA5_CACHE_DIR: /opt/chart/data/climate/era5-cache
+  # Grids already retained by any CHART install, read with the instance role
+  # before asking Copernicus (docs/data-loading.md).
+  ERA5_MIRROR_URL: ${ERA5_MIRROR_URL-s3://${MODEL_BUCKET:-chart-predictive-models}/era5-cache}
   ERA5_USE_FIXTURE: "0"
   CDSAPI_URL: ${CDSAPI_URL:-https://cds.climate.copernicus.eu/api}
   CDSAPI_KEY: ${CDSAPI_KEY:-}
@@ -132,7 +138,9 @@ services:
     environment:
       AWS_DEFAULT_REGION: ${AWS_REGION:-eu-west-2}
       MODEL_BUCKET: ${MODEL_BUCKET:-chart-predictive-models}
-      MODEL_BUCKET_PUBLIC: ${MODEL_BUCKET_PUBLIC:-1}
+      # The bucket is private: requests are signed with the instance role
+      # (infra/aws/terraform/host.tf). Set 1 only for a public mirror.
+      MODEL_BUCKET_PUBLIC: ${MODEL_BUCKET_PUBLIC:-0}
     volumes:
       - chart-lbw-model:/models
     entrypoint: ["/bin/sh", "-ec"]
@@ -143,7 +151,7 @@ services:
         else
           public_flag="";
         fi;
-        aws s3 sync "s3://$$MODEL_BUCKET/" /models/ --exclude "archive/*" --exclude "media/*" --exclude "era5-cache/*" $$public_flag
+        aws s3 sync "s3://$$MODEL_BUCKET/" /models/ --exclude "archive/*" --exclude "era5-cache/*" $$public_flag
 
   chart-lbw:
     image: ${IMAGE_PREFIX:-ghcr.io/chart-scope/chart}-lbw:${IMAGE_TAG:-dev}
@@ -448,6 +456,9 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - chart-caddy-data:/data
       - chart-caddy-config:/config
+      # media/ from the model bucket (the explainer video) served same-origin
+      # at /model-media/*, so the bucket needs no public read.
+      - chart-lbw-model:/models:ro
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:2019/config/"]
       interval: 5s

@@ -1298,6 +1298,57 @@
         }
       }
     },
+    "/actions/files/{folder}/{name}": {
+      "get": {
+        "tags": [
+          "actions"
+        ],
+        "summary": "Show a published action's picture or PDF inline",
+        "description": "Returns a thumbnail, picture, PDF preview or PDF that the current action feed publishes, read from the images/ or documents/ folder beside CHART_ACTIONS_URL and sent inline for the browser to show. The feed's files live in a private bucket, so the web app loads them through this route instead of their feed URLs. Only file names the feed lists are served. Public; no sign-in required.",
+        "operationId": "read_file_actions_files__folder___name__get",
+        "parameters": [
+          {
+            "name": "folder",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(images|documents)$",
+              "title": "Folder"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,80}\\.(png|jpe?g|gif|webp|pdf)$",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file's bytes with its image or PDF media type, cacheable for an hour, shown inline rather than downloaded.",
+            "content": {
+              "image/*": {},
+              "application/pdf": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/workspaces": {
       "get": {
         "tags": [

@@ -77,10 +77,15 @@ def make_handler(log: Path, airtable: Path | None, feed: Path | None):
             url = urllib.parse.urlsplit(self.path)
             if url.path == "/v1/actions.json" and feed is not None:
                 return self._feed()
-            if url.path.startswith("/v1/documents/") and feed is not None:
-                document = feed.parent / "documents" / url.path.rsplit("/", 1)[-1]
-                if document.is_file():
-                    return self._send(200, document.read_bytes(), "application/pdf")
+            if (
+                url.path.startswith("/v1/documents/")
+                or url.path.startswith("/v1/images/")
+            ) and feed is not None:
+                _, folder, name = url.path.rsplit("/", 2)
+                published = feed.parent / folder / name
+                if published.is_file():
+                    media = "application/pdf" if name.endswith(".pdf") else "image/png"
+                    return self._send(200, published.read_bytes(), media)
                 return self._reply(404, {"error": "not found"})
             if url.path.startswith("/v0/") and airtable is not None:
                 return self._airtable(url)
