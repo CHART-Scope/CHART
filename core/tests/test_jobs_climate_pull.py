@@ -1,9 +1,8 @@
 """End to end: a queued climate pull that cannot finish must not stay queued.
 
-Each test drives the real sensor, the real Dagster job and a real Dagster
-instance against a real database, and reads the outcome from the job row the
-dashboard polls. Nothing below the process boundary is mocked; the database is
-in-memory SQLite so the run is repeatable.
+Each test drives the real worker against a real database and reads the
+outcome from the job row the dashboard polls. Nothing below the process
+boundary is mocked; the database is in-memory SQLite so the run is repeatable.
 """
 
 from __future__ import annotations
@@ -12,23 +11,20 @@ import json
 from datetime import date
 from unittest.mock import patch
 
-import dagster as dg
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from chart.climate.ingestion_jobs import create_job
+from chart.climate.ingestion_jobs import claim_job, create_job
+from chart.jobs.climate_pull import run_climate_ingestion
+from chart.jobs.worker import Worker
 from chart.shared.db.base import Base
 from chart.shared.db.models import (
     AdminUnit,
     AppGeography,
     ClimateIngestionJob,
     Geography,
-)
-from chart_pipeline.definitions import (
-    climate_ingestion_job,
-    pending_climate_ingestions_sensor,
 )
 
 SQUARE = {
@@ -38,7 +34,7 @@ SQUARE = {
 
 
 @pytest.fixture
-def session_factory():
+def session_factory(tmp_path):
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -46,7 +42,10 @@ def session_factory():
     )
     Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
-    with patch("chart_pipeline.definitions.get_session_factory", return_value=factory):
+    with (
+        patch("chart.jobs.worker.get_session_factory", return_value=factory),
+        patch("chart.jobs.climate_pull.get_session_factory", return_value=factory),
+    ):
         yield factory
 
 
@@ -98,58 +97,48 @@ def _job(factory, job_id: int) -> ClimateIngestionJob:
         return job
 
 
-def test_pull_that_fails_while_preparing_is_recorded_failed(session_factory):
+def test_pull_that_fails_while_preparing_is_recorded_failed(session_factory, tmp_path):
     # A county with a boundary but no bounding box makes the country envelope
-    # raise before any download - the preparation step that used to escape the
+    # raise before any download: the preparation step that used to escape the
     # failure handler and leave the job "running" forever.
     job_id = _queue_pull(session_factory, with_bbox=False)
-    instance = dg.DagsterInstance.ephemeral()
+    worker = Worker(worker_id="test-worker", heartbeat_path=tmp_path / "heartbeat")
+    worker.top_up_every = worker.forecast_every  # not under test here
+    worker._last_top_up = worker._last_forecast_check = worker.clock()
 
-    requests = list(
-        pending_climate_ingestions_sensor(dg.build_sensor_context(instance=instance))
-    )
-    assert len(requests) == 1
-    request = requests[0]
-    assert isinstance(request, dg.RunRequest)
+    started = worker.tick()
+    assert started["pulls"] == 1
+    worker.wait()
 
-    result = climate_ingestion_job.execute_in_process(
-        run_config=request.run_config,
-        tags=request.tags,
-        instance=instance,
-        raise_on_error=False,
-    )
-
-    assert not result.success
     job = _job(session_factory, job_id)
     assert (job.status, job.stage, job.error_code) == ("failed", "failed", "ValueError")
-    # Nothing is left for the sensor to dispatch again.
-    again = list(
-        pending_climate_ingestions_sensor(dg.build_sensor_context(instance=instance))
-    )
-    assert len(again) == 1 and isinstance(again[0], dg.SkipReason)
+    assert job.dagster_run_id == "test-worker"
+    # Nothing is left for the next tick to dispatch.
+    assert worker.tick()["pulls"] == 0
 
 
-def test_run_that_died_before_claiming_does_not_stay_queued(session_factory):
-    # The Dagster run for this job failed without ever reaching the op (a code
-    # location crash, a killed worker), so the row is still "queued". Without
-    # the sensor's check its run_key is already spent and the job would sit
-    # queued forever.
+def test_a_pull_left_running_by_a_dead_worker_is_recorded_interrupted(session_factory):
+    # The previous worker process claimed the job and died before finishing
+    # (a crash, a redeploy). The worker is the only runner, so on start-up a
+    # job still "running" cannot be: it is failed so the dashboard can retry.
     job_id = _queue_pull(session_factory, with_bbox=True)
-    instance = dg.DagsterInstance.ephemeral()
-    (request,) = pending_climate_ingestions_sensor(
-        dg.build_sensor_context(instance=instance)
-    )
-    run = instance.create_run_for_job(
-        climate_ingestion_job,
-        run_config=request.run_config,
-        tags=request.tags,
-    )
-    instance.report_run_failed(run)
+    with session_factory() as session:
+        assert claim_job(session, job_id, dagster_run_id="worker-that-died") is not None
+        session.commit()
 
-    requests = list(
-        pending_climate_ingestions_sensor(dg.build_sensor_context(instance=instance))
-    )
+    recovered = Worker(worker_id="worker-reborn").recover_interrupted_pulls()
 
-    assert requests == []
+    assert recovered == [job_id]
     job = _job(session_factory, job_id)
     assert (job.status, job.error_code) == ("failed", "CLIMATE_PULL_INTERRUPTED")
+
+
+def test_a_job_claimed_by_another_worker_is_not_run_twice(session_factory):
+    job_id = _queue_pull(session_factory, with_bbox=True)
+    with session_factory() as session:
+        assert claim_job(session, job_id, dagster_run_id="other-worker") is not None
+        session.commit()
+
+    assert run_climate_ingestion(job_id, "KE", ["2026-08"], worker_id="me") is False
+    job = _job(session_factory, job_id)
+    assert (job.status, job.dagster_run_id) == ("running", "other-worker")

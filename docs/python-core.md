@@ -19,18 +19,17 @@ core/
   alembic/
   tests/
 orchestration/
-  src/chart_pipeline/     # Dagster assets — imports chart.*, not FastAPI
 ```
 
-Dagster imports these services through thin wrappers. Analytical code does not
-import FastAPI or Dagster.
+The worker (`chart.jobs`) calls these services directly. Analytical code does not
+import FastAPI.
 
 ## Database and API
 
 | Face | Entry | Port (local) |
 |---|---|---|
 | Climate predict API | `make climate-api` | 3210 |
-| Dagster | `make dev` | 3002 |
+| Worker | `make dev` | none |
 | Model registry runtime (R) | `pipelines/models/inference` | 8000 |
 
 Climate predict reads `district_climate` from Postgres when `DATABASE_URL` is set,

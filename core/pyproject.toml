@@ -32,6 +32,7 @@ chart-purge-audit-events = "chart.audit.retention:main"
 chart-import-handover = "chart.heat_outlook.handover:main"
 chart-register-outlook-geographies = "chart.heat_outlook.geography:main"
 chart-publish-kenya = "chart.heat_outlook.publish:main"
+chart-worker = "chart.jobs.worker:main"
 chart-load-vra = "chart.vra.load:main"
 
 [project.optional-dependencies]

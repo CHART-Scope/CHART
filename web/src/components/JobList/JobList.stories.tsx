@@ -60,7 +60,7 @@ export const Recent: Story = {
   args: { jobs: [job(), failed, done], now: NOW, onRetry: () => {} },
 };
 
-/** Queued: waiting for a Dagster worker, so the bar has no measure yet. */
+/** Queued: waiting for the worker, so the bar has no measure yet. */
 export const Queued: Story = {
   args: {
     jobs: [job({ status: "queued", stage: "queued", areas_done: 0 })],
