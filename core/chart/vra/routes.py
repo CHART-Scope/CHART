@@ -16,7 +16,7 @@ from starlette.responses import JSONResponse
 
 from chart.auth.schemas import CurrentUserContext
 from chart.access.guards import can, require_capability
-from chart.auth.service import require_current_user, require_reader
+from chart.auth.service import require_current_user
 from chart.risk.routes import _resolve_place_path
 from chart.shared.db.models import AppGeography, Department, DepartmentOwnership
 from chart.risk.schemas import MapResponse
@@ -37,8 +37,6 @@ router = APIRouter(prefix="/vra", tags=["vra"])
 
 MAX_UPLOAD_BYTES = 2_000_000
 CurrentUser = Annotated[CurrentUserContext, Depends(require_current_user)]
-#: Published assessments are public reads on an open installation.
-Reader = Annotated[CurrentUserContext, Depends(require_reader)]
 
 
 def _require_admin(user: CurrentUserContext, geography_id: str) -> None:
@@ -122,7 +120,7 @@ def _call(fn, *args):
 @router.get(
     "/indicators", response_model=IndicatorList, summary="List the VRA catalogue"
 )
-def read_indicators(user: Reader) -> IndicatorList:
+def read_indicators(user: CurrentUser) -> IndicatorList:
     return IndicatorList(items=_call(service.list_indicators))
 
 
@@ -131,7 +129,7 @@ def read_indicators(user: Reader) -> IndicatorList:
     response_model=AssessmentResponse,
     summary="Read the latest assessment of a frame's child areas",
 )
-def read_assessment(geography_id: str, user: Reader) -> AssessmentResponse:
+def read_assessment(geography_id: str, user: CurrentUser) -> AssessmentResponse:
     _require_reader(user, geography_id)
     return _readable_areas(user, _call(service.load_assessment, geography_id))
 
@@ -141,7 +139,7 @@ def read_assessment(geography_id: str, user: Reader) -> AssessmentResponse:
     response_model=MapResponse,
     summary="Read the frame's areas shaded by VRA risk",
 )
-def read_map(geography_id: str, user: Reader) -> MapResponse:
+def read_map(geography_id: str, user: CurrentUser) -> MapResponse:
     _require_reader(user, geography_id)
     return _readable_areas(user, _call(service.load_map, geography_id))
 
@@ -151,7 +149,7 @@ def read_map(geography_id: str, user: Reader) -> MapResponse:
     response_model=MatrixResponse,
     summary="Read every area against every indicator, raw and scored",
 )
-def read_matrix(geography_id: str, user: Reader) -> MatrixResponse:
+def read_matrix(geography_id: str, user: CurrentUser) -> MatrixResponse:
     _require_reader(user, geography_id)
     return _readable_areas(user, _call(service.load_matrix, geography_id))
 
@@ -162,7 +160,7 @@ def read_matrix(geography_id: str, user: Reader) -> MatrixResponse:
     summary="Read one area's scores and indicator values",
 )
 def read_area(
-    geography_id: str, area_geography_id: str, user: Reader
+    geography_id: str, area_geography_id: str, user: CurrentUser
 ) -> AreaDetailResponse:
     _require_reader(user, geography_id)
     result = _call(service.load_area, geography_id, area_geography_id)

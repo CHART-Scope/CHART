@@ -41,7 +41,7 @@ export function RecommendedActionsPanel({
   hazardLabel,
   healthDomainLabel,
 }: Props) {
-  const { actions, loading, error, retry } = useHeatActions(geographyId);
+  const { actions, loading, error, retry } = useHeatActions(geographyId, [outcome]);
   const progress = useActionProgress(placeId);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const closePanel = useCallback(() => setSelectedId(null), []);
@@ -71,7 +71,7 @@ export function RecommendedActionsPanel({
             </button>
           </p>
         ) : null}
-        <div className={styles.seasons}>
+        <div className={styles.seasons} role="group" aria-label="Actions by season">
           {seasons.map((season) => {
             const inSeason = actions.filter((action) =>
               action.seasons.includes(season),

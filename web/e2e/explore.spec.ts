@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { actionItems } from "./support/actions";
 import { json } from "./support/fakeApi";
 import { fixtures, installKenya, observedFixtures } from "./support/kenya";
 
@@ -262,41 +261,10 @@ test("ERA5-Land temperature and heatwave days are context layers by month", asyn
   });
 });
 
-test("search reaches the other country, and a place leads to its actions and plan", async ({
+test("search reaches the other country, and a place leads to its planning dashboard", async ({
   page,
 }) => {
   const { api } = await openExplore(page, "frame=geo-ke&outcome=lbw");
-  api.on(/^\/api\/chart\/actions$/, (route, url) => {
-    // Actions are asked for by place; the API answers with its country's.
-    expect(url.searchParams.get("geography")).toBe("geo-ke");
-    return json(route, {
-      country: "KE",
-      source: "feed",
-      published_at: "2026-11-06T10:00:00+00:00",
-      items: [
-        {
-          ...actionItems[0],
-          id: "recCoolRoofs",
-          title: "Cool roofs for health facilities",
-          summary: "Reflective roofing keeps maternity wards cooler.",
-          action_types: ["Infrastructure: retrofit"],
-          cost_level: "Low",
-          references: [{ citation: "WHO", url: "https://www.who.int/cool-roofs" }],
-        },
-        {
-          ...actionItems[0],
-          id: "recFloodWalls",
-          title: "Flood walls",
-          summary: "Barriers against river floods.",
-          hazards: ["Floods"],
-          cost_level: "High",
-          references: [],
-        },
-      ],
-    });
-  });
-  await page.reload();
-
   // Regression: a list opening under a resting pointer highlighted the row
   // under it, so Enter picked that row instead of the best match.
   const search0 = page.getByRole("combobox", { name: "Search places" });
@@ -338,27 +306,14 @@ test("search reaches the other country, and a place leads to its actions and pla
     page.getByRole("group", { name: "Country" }).getByRole("button", { name: "India" }),
   ).toHaveAttribute("aria-pressed", "true");
 
+  expect(api.requests.some((path) => path.includes("/actions"))).toBe(false);
   const act = page.getByTestId("explore-act");
-  await expect(act).toContainText("1 actions in the repository reduce heat risk");
   await expect(
     act.getByRole("link", { name: /Plan for Bhopal Division/ }),
   ).toHaveAttribute(
     "href",
     /^\/dashboard\/geo-in-mp\?admin_unit=geo-in-mp-bhopal&outcome=lbw/,
   );
-  await act.getByRole("button", { name: "See actions" }).click();
-  const drawer = page.getByRole("complementary", { name: "Action repository" });
-  await expect(drawer).toContainText("1 of 2 actions");
-  await drawer.getByRole("button", { name: /Cool roofs/ }).click();
-  await expect(drawer).toContainText("maternity wards");
-  await expect(drawer.getByRole("link", { name: "who.int" })).toHaveAttribute(
-    "href",
-    "https://www.who.int/cool-roofs",
-  );
-  await drawer.getByRole("button", { name: "All hazards" }).click();
-  await expect(drawer).toContainText("2 of 2 actions");
-  await page.keyboard.press("Escape");
-  await expect(drawer).toHaveCount(0);
 
   // Signing in from here returns to this place's planning dashboard.
   await page.route("**/auth/signin", (route) =>
@@ -815,57 +770,6 @@ test("the first map load says so, then clears", async ({ page }) => {
   release();
   await expect(loading).toHaveCount(0);
   await expect(page.getByTestId("explore-estimate")).toBeVisible();
-});
-
-test("vulnerability lays its dots over any view, with its score on hover", async ({
-  page,
-}) => {
-  const { api } = await openExplore(page, "frame=geo-ke&outcome=lbw");
-  api.on(/^\/api\/chart\/vra\/geo-ke\/map$/, (route) =>
-    json(route, {
-      ...fixtures.mapFrame,
-      outcome: "vra",
-      metric: "vra_index",
-      areas: fixtures.mapFrame.areas.map((area, index) => ({
-        ...area,
-        value_percent: area.geography_id === "geo-ke-kajiado" ? 62 : (index * 7) % 100,
-        missing_reason: null,
-      })),
-    }),
-  );
-  const toggle = page.getByRole("switch", { name: /Vulnerability \(VRA\)/ });
-  await expect(toggle).not.toBeChecked();
-  await toggle.check();
-  await expect(page).toHaveURL(/vra=1/);
-  const legend = page.getByTestId("explore-legend");
-  await expect(legend).toContainText("Vulnerability (VRA)");
-  // The heat share stays the map's colour; VRA rides on top, on any time.
-  await expect(legend).toContainText("Observed heat share");
-  await page.getByRole("tab", { name: "Projections" }).click();
-  await expect(toggle).toBeChecked();
-  await expect(legend).toContainText("Vulnerability (VRA)");
-  await page.getByRole("tab", { name: "Observed" }).click();
-
-  // The hover card gives the area's score.
-  await page.getByRole("combobox").fill("Kajiado");
-  await page.getByRole("combobox").press("Enter");
-  const map = page.getByTestId("explore-map");
-  const box = (await map.boundingBox())!;
-  await page.waitForTimeout(800);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await expect(page.getByTestId("explore-hover")).toContainText(
-    "Vulnerability (VRA) 0.62",
-  );
-  await page.screenshot({ path: "../outputs/e2e/web/explore-vra.png" });
-  await toggle.uncheck();
-  await expect(legend).not.toContainText("Vulnerability (VRA)");
-});
-
-test("a missing layer says so instead of an empty map", async ({ page }) => {
-  await openExplore(page, "frame=geo-ke&outcome=lbw&layer=vulnerability");
-  await expect(
-    page.getByRole("status").filter({ hasText: "No vulnerability assessment" }),
-  ).toBeVisible();
 });
 
 test("Explore fits a phone screen", async ({ page }) => {

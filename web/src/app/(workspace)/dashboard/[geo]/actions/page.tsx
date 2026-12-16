@@ -75,7 +75,15 @@ export default function RecommendedActionsPage(props: PageProps) {
   const { geographies } = useGeographies();
   const { catalog } = useModelCatalog(geographyId);
   const progress = useActionProgress(placeId);
-  const { actions, loading, error, retry } = useHeatActions(geographyId);
+  // VRA links open the full heat repository. A saved plan can target
+  // several outcomes, including ones different from its original dashboard.
+  const planOutcomes = loadedPlan?.data?.outcomes;
+  const outcomes = planOutcomes?.length
+    ? planOutcomes
+    : query.outcome
+      ? [query.outcome]
+      : undefined;
+  const { actions, loading, error, retry } = useHeatActions(geographyId, outcomes);
 
   const trail = useMemo(() => {
     const byId = new Map((geographies ?? []).map((geo) => [geo.id, geo]));
@@ -103,6 +111,7 @@ export default function RecommendedActionsPage(props: PageProps) {
     action?: string | null;
   }) {
     const next = new URLSearchParams(dashboardQuery);
+    if (!query.outcome) next.delete("outcome");
     if (planId) next.set("plan", planId);
     const merged = { season, view, action: selectedId, ...change };
     // With a plan the default season is the plan's, so record clearing it.
@@ -158,18 +167,20 @@ export default function RecommendedActionsPage(props: PageProps) {
           </Button>
         </div>
       ) : null}
-      <ActionRepository
-        actions={actions}
-        progress={progress}
-        view={view}
-        season={season}
-        onSeasonChange={(next) => setQuery({ season: next, action: null })}
-        heatSeason={heatSeason}
-        priority={priority}
-        selectedId={selectedId}
-        onSelect={(action) => setQuery({ action })}
-        contextLabel={`${hazardLabel} · ${domainLabel} · ${trail.at(-1)}`}
-      />
+      {!loading && !error && (!planId || loadedPlan) && (
+        <ActionRepository
+          actions={actions}
+          progress={progress}
+          view={view}
+          season={season}
+          onSeasonChange={(next) => setQuery({ season: next, action: null })}
+          heatSeason={heatSeason}
+          priority={priority}
+          selectedId={selectedId}
+          onSelect={(action) => setQuery({ action })}
+          contextLabel={`${hazardLabel} · ${domainLabel} · ${trail.at(-1)}`}
+        />
+      )}
     </main>
   );
 }

@@ -3,15 +3,45 @@
 The action repository is the set of reviewed actions CHART recommends: what
 to do about a climate-health risk, who does it, when, at what cost, and the
 evidence behind it. It appears on the dashboard (**Recommended actions**),
-on its own page (**See all recommended actions**) and in Explore (**Act on
-it**); a saved plan opens it on the plan's season.
+and on **See all recommended actions**. Public Explore does not load the
+repository. The public toolkit marks the repository as coming soon.
+
+## Suggesting an action
+
+1. Assign a reviewer in Airtable. Add **Pending review** to **Status** on
+   **Generic actions**. Set `CHART_ACTION_REVIEW_EMAIL` to the team mailbox
+   to use the installation's SMTP settings. Each accepted proposal triggers
+   a background email with the record ID only. A mail failure logs a warning
+   and leaves the proposal pending. Check the pending queue regularly.
+   Alternatively, leave the mailbox unset and enable an Airtable notification
+   when **Status** becomes **Pending review**.
+2. Configure a dedicated server-side `CHART_SUBMISSION_TOKEN` with record
+   write access restricted to the actions base. Keep the publisher token
+   read-only. Set `AIRTABLE_BASE_ID` for a different base. Limit requests
+   to the submission path at the public ingress.
+3. The landing card offers **Suggest an action** when intake is configured.
+   `POST /actions/submissions` accepts title, description and supporting
+   evidence. CHART sets the status, stores evidence in **Note to reviewers**
+   and returns 201 only after Airtable confirms the pending record. Invalid
+   fields return 422. An unavailable queue returns 503. Check Airtable
+   before resending after an ambiguous timeout.
+4. Review the evidence, remove personal data, verify eligibility, add
+   publishable references, hazard, outcome, department and season tags.
+   Choose **Published** or **Declined**. Only published records enter the
+   feed. Pending records and private reviewer notes stay out of the feed.
 
 ## How planners see them
 
 - **Dashboard:** actions sit in three columns, before, during and after the
   heat season, from each action's **Season** field. An action tagged with
   several seasons appears in each column. Each card shows its first
-  department and its status.
+  department and its status. The columns scroll above the link to the full
+  list. Both views match **Extreme heat** and the selected **Health outcome**
+  (**Low birth weight** or **Under-5 mortality**). Missing tags do not match.
+  Saved plans match any selected outcome. Links from VRA without an outcome
+  open the complete heat repository and preserve that scope when switching views.
+  Priority areas appear by name without district dots. Save a plan at the
+  end of **Configure plan**.
 - **See all recommended actions** has two views, switched beside the title
   and kept in the URL (`view=gantt`):
   - **List:** one card per action. Filters cover department, intervention
@@ -107,7 +137,7 @@ The public feed:
   copied to S3, because Airtable's own links expire after a few hours.
 - **Documents:** a PDF in **Image Attachments** is published as a document
   with Airtable's picture of its first page. The action panel shows that
-  page; opening it previews the whole PDF, and **Download** saves it under
+  page. Open it to preview the PDF, then choose **Download PDF** to save it under
   its own name. Other files there, such as web pages Airtable saved from a
   pasted link, are not published: put links in **References** as
   `Title: https://…` instead.

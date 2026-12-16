@@ -1,10 +1,36 @@
 import { expect, test } from "@playwright/test";
 
-import { signInWithEmailCode as signIn } from "./emailCode";
+import { inboxCount, newestEmail, signInWithEmailCode as signIn } from "./emailCode";
 
-const evidence = process.env.CHART_E2E_EVIDENCE!;
+const evidenceDir = process.env.CHART_E2E_EVIDENCE!;
 
-test("a planner saves a dashboard view, opens its actions and removes it", async ({
+test("a public proposal alerts reviewers without publishing or emailing its content", async ({
+  page,
+}) => {
+  const reviewer = "reviewers@example.invalid";
+  const before = await inboxCount(page, reviewer);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Suggest an action" }).click();
+  const form = page.getByRole("dialog", { name: "Suggest an action" });
+  const title = "Shade rural clinic entrances";
+  await form.getByLabel("Action title").fill(title);
+  await form
+    .getByLabel(/What should/)
+    .fill("Add shade to protect people waiting outside clinics.");
+  await form.getByLabel(/Supporting evidence/).fill("Synthetic private note");
+  await form.getByRole("button", { name: "Submit for review" }).click();
+  await expect(form.getByRole("status")).toContainText("pending review");
+  const mail = await newestEmail(page, reviewer, before);
+  expect(mail.Subject).toBe("CHART action pending review");
+  expect(mail.Text).toContain("Generic actions");
+  expect(mail.Text).not.toContain(title);
+  expect(mail.Text).not.toContain("Synthetic private note");
+  const feed = await page.request.get("/api/chart/actions");
+  expect(feed.ok()).toBeTruthy();
+  expect(await feed.text()).not.toContain(title);
+});
+
+test("a planner opens Kajiado's recommended actions and their evidence", async ({
   page,
 }) => {
   test.setTimeout(150_000);
@@ -14,7 +40,6 @@ test("a planner saves a dashboard view, opens its actions and removes it", async
     if (response.url().includes("/api/chart/") && response.status() >= 500)
       failures.push(`${response.status()} ${new URL(response.url()).pathname}`);
   });
-  const name = `Kajiado heat plan ${Date.now()}`;
   await signIn(page, "kenya-planner");
 
   // Regression: the planning sentence named the domain "unspecified".
@@ -24,49 +49,41 @@ test("a planner saves a dashboard view, opens its actions and removes it", async
   await expect(page.locator("body")).not.toContainText(/unspecified/i);
   await expect(page.getByRole("heading", { name: "Saved plans" })).toBeVisible();
 
+  // The dashboard shows data, not a plan: plans are saved from Configure plan
+  // (configure-plan-live.spec.ts), never from the data view.
   await page.goto(
     "/dashboard/geo-ke-kajiado?outcome=lbw&view=projection&period=2027-2031",
   );
   const outlook = page.getByTestId("heat-outlook");
   await expect(outlook.getByTestId("outlook-estimate")).toContainText("%");
-  const shown = await outlook.getByTestId("outlook-estimate").innerText();
-  const save = outlook.getByRole("button", { name: "Save plan" });
-  await expect(save).toBeEnabled();
-  await save.click();
+  await expect(page.getByRole("button", { name: "Save plan" })).toHaveCount(0);
 
-  const dialog = page.getByRole("dialog", {
-    name: /Save this view as a plan|Plan saved/,
-  });
-  const field = dialog.getByLabel("Plan name");
-  await expect(field).toHaveValue(/Low birth weight · Kajiado.* · Projected/);
-  await field.fill("   ");
-  await expect(dialog.getByRole("button", { name: "Save plan" })).toBeDisabled();
-  await field.fill(name);
-  await dialog.getByRole("button", { name: "Save plan" }).click();
-  await expect(dialog.getByRole("status")).toContainText(
-    `“${name}” is in your saved plans.`,
-  );
-  await page.screenshot({ path: `${evidence}/saved-plan-dialog.png` });
-
-  await dialog.getByRole("link", { name: "See recommendations" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/geo-ke-kajiado\/actions\?.*plan=/);
+  await page.goto("/dashboard/geo-ke-kajiado/actions?outcome=lbw&season=before");
   await expect(
     page.getByRole("heading", { name: "Recommended actions", level: 1 }),
   ).toBeVisible();
-  // The plan opens the repository on its own season; the ranked "Recommended
-  // for your plan" panel and its placeholder AI insight are gone.
   await expect(page.getByRole("combobox", { name: "Timeframe" })).toContainText(
     "Before heat season",
   );
-  await expect(page.getByText("Recommended for your plan")).toHaveCount(0);
-  await expect(page.getByRole("complementary", { name: "AI insight" })).toHaveCount(0);
-  // The saved figure is the one the dashboard showed (checked on /plan below).
-  const percent = shown.match(/(\d+\.\d)%/)?.[1];
-  expect(percent).toBeTruthy();
   // Kenya's actions from the published feed (e2e/fixtures/airtable_actions.json),
   // never India's or a Draft.
   const repository = page.getByRole("list", { name: "Before heat season actions" });
+  await expect(repository).toContainText("Counsel pregnant women on heat");
+  await expect(repository).not.toContainText("County heat early warning");
+  await expect(repository).not.toContainText("Cool shelters in markets");
+  await page.goto(
+    "/dashboard/geo-ke-kajiado/actions?outcome=under_5_mortality&season=before",
+  );
   await expect(repository).toContainText("County heat early warning");
+  await expect(repository).not.toContainText("Counsel pregnant women on heat");
+  await expect(
+    repository
+      .getByRole("button")
+      .filter({ hasText: "County heat early warning" })
+      .locator("img"),
+  ).toHaveCount(0);
+  await page.goto("/dashboard/geo-ke-kajiado/actions?outcome=lbw&season=before");
+  await expect(repository).toContainText("Counsel pregnant women on heat");
   await expect(repository).not.toContainText("Act on IMD heat alerts");
   await expect(page.locator("body")).not.toContainText("Unreviewed draft action");
   const first = "Counsel pregnant women on heat";
@@ -79,12 +96,6 @@ test("a planner saves a dashboard view, opens its actions and removes it", async
     /\/v1\/images\/attE2EThumb00001\.png$/,
   );
   expect(await thumbnail.boundingBox()).toMatchObject({ width: 92, height: 70 });
-  await expect(
-    repository
-      .getByRole("button")
-      .filter({ hasText: "Cool shelters in markets" })
-      .locator("img"),
-  ).toHaveCount(0);
   await card.click();
   await expect(page).toHaveURL(/action=/);
   const detail = page.getByRole("dialog", { name: first });
@@ -97,7 +108,7 @@ test("a planner saves a dashboard view, opens its actions and removes it", async
     "Community health promoters counsel",
   );
   // The panel opens on the action's cover picture at 4:3 and states the
-  // structured trigger; supporting pictures sit under the evidence.
+  // structured trigger.
   const overview = detail.getByRole("region", { name: "Overview" });
   const cover = overview.locator("img").first();
   await expect(cover).toHaveAttribute("src", /\/v1\/images\/attE2EThumb00001\.png$/);
@@ -106,20 +117,14 @@ test("a planner saves a dashboard view, opens its actions and removes it", async
   for (const fact of ["Orange", "37.5 °C", "3 days", "Met service heat alert"]) {
     await expect(overview).toContainText(fact);
   }
-  await expect(
-    detail.getByRole("region", { name: "Evidence" }).getByRole("link", {
-      name: "counselling.png",
-    }),
-  ).toHaveAttribute("href", /\/v1\/images\/attE2EImage00001\.png$/);
-  // A PDF shows its first page and downloads through the API under its own
-  // name; opening it previews the whole PDF, and Escape closes only that.
+  // Reference attachments: the supporting picture and the PDF's first page
+  // as tiles; a tile opens the viewer, and the PDF downloads from there,
+  // through the API under its own name.
   const evidence = detail.getByRole("region", { name: "Evidence" });
-  await expect(evidence.getByRole("link", { name: "Download" })).toHaveAttribute(
-    "href",
-    "/api/chart/actions/documents/attE2EGuide00001.pdf",
-  );
+  await expect(evidence.getByText("Reference attachments")).toBeVisible();
+  await expect(evidence.getByRole("link", { name: /Download/ })).toHaveCount(0);
   const guide = evidence.getByRole("button", {
-    name: "Preview Heat guide – midwives.pdf",
+    name: "Open Heat guide – midwives.pdf",
   });
   await expect(guide.locator("img")).toHaveAttribute(
     "src",
@@ -131,11 +136,22 @@ test("a planner saves a dashboard view, opens its actions and removes it", async
     "src",
     /\/v1\/documents\/attE2EGuide00001\.pdf$/,
   );
-  // The preview sits above the action panel: its Download button is not
+  const download = preview.getByRole("link", { name: "Download PDF" });
+  await expect(download).toHaveAttribute(
+    "href",
+    "/api/chart/actions/documents/attE2EGuide00001.pdf",
+  );
+  // The viewer sits above the action panel: its Download button is not
   // covered (a trial click fails on a covered element).
-  await preview.getByRole("link", { name: "Download PDF" }).click({ trial: true });
+  await download.click({ trial: true });
+  await preview.getByRole("button", { name: "Previous" }).click();
+  await expect(
+    page
+      .getByRole("dialog", { name: "counselling.png" })
+      .getByRole("img", { name: "counselling.png" }),
+  ).toHaveAttribute("src", /\/v1\/images\/attE2EImage00001\.png$/);
   await page.keyboard.press("Escape");
-  await expect(preview).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "counselling.png" })).toHaveCount(0);
   await expect(detail).toBeVisible();
   await expect(detail.getByRole("link", { name: /WHO heat guide/ })).toHaveAttribute(
     "href",
@@ -144,31 +160,22 @@ test("a planner saves a dashboard view, opens its actions and removes it", async
   await page.reload();
   await expect(page.getByRole("dialog", { name: first })).toBeVisible();
   await page.screenshot({
-    path: `${evidence}/saved-plan-recommendations.png`,
+    path: `${evidenceDir}/kajiado-recommendations.png`,
     fullPage: true,
   });
 
-  await page.goto("/plan");
-  const row = page.getByRole("listitem", { name: name });
-  await expect(row).toContainText(`${percent}% attributable to heat`);
-  await expect(row).toContainText("Before heat season");
-  await row.getByRole("link", { name: "Open dashboard" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/geo-ke-kajiado\?/);
-  await expect(page).toHaveURL(/period=2027-2031/);
-  await expect(page).toHaveURL(/view=projection/);
-  await expect(page.getByTestId("outlook-estimate")).toContainText(`${percent}%`);
-
-  await page.goto("/plan");
-  const again = page.getByRole("listitem", { name: name });
-  await again.getByRole("button", { name: "Remove" }).click();
-  await again.getByRole("button", { name: "Keep" }).click();
-  await expect(again).toBeVisible();
-  await again.getByRole("button", { name: "Remove" }).click();
-  await again.getByRole("button", { name: `Confirm removing ${name}` }).click();
-  await expect(page.getByRole("listitem", { name: name })).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved plans" })).toBeVisible();
-  await expect(page.getByRole("listitem", { name: name })).toHaveCount(0);
+  // Open a VRA-style link to an action without a low birth weight tag.
+  await page.goto("/dashboard/geo-ke-kajiado/actions?action=recE2EKenya000001");
+  const warning = page.getByRole("dialog", { name: "County heat early warning" });
+  await expect(warning).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(warning).toHaveCount(0);
+  await page.getByRole("button", { name: "Gantt chart", exact: true }).click();
+  await expect(page).toHaveURL(/view=gantt/);
+  await expect(page).not.toHaveURL(/outcome=/);
+  await expect(
+    page.getByRole("button", { name: /County heat early warning/ }),
+  ).toBeVisible();
 
   // A removed or foreign plan link fails explicitly, not silently.
   await page.goto(
@@ -207,7 +214,7 @@ test("an administrator chooses the insight model from the provider's list", asyn
   await expect(card.getByText("Listed by the provider.")).toBeVisible();
   await card.getByRole("button", { name: "Save recommendation settings" }).click();
   await expect(card.getByRole("status")).toContainText("Saved.");
-  await page.screenshot({ path: `${evidence}/recommendation-settings.png` });
+  await page.screenshot({ path: `${evidenceDir}/recommendation-settings.png` });
 
   await page.reload();
   const reloaded = page.getByRole("region", {

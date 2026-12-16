@@ -1,11 +1,11 @@
-"""Public read of the recommended actions; no sign-in, like the feed itself."""
+"""Published actions and public proposals for review."""
 
 from __future__ import annotations
 
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Path, Query, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Path, Query, Response
 from starlette.concurrency import run_in_threadpool
 
 from chart.shared.db.models import AppGeography
@@ -13,8 +13,23 @@ from chart.shared.db.session import get_session_factory
 
 from .feed import find_document, list_actions, read_document
 from .schemas import ActionList
+from .submissions import Proposal, SubmissionError, notify_reviewer, submit_proposal
 
 router = APIRouter(tags=["actions"])
+
+
+@router.post("/actions/submissions", status_code=201)
+async def submit_action(
+    proposal: Proposal, background: BackgroundTasks
+) -> dict[str, str]:
+    try:
+        record_id = await submit_proposal(proposal)
+    except SubmissionError as exc:
+        raise HTTPException(
+            status_code=503, detail="ACTION_SUBMISSION_UNAVAILABLE"
+        ) from exc
+    background.add_task(notify_reviewer, record_id)
+    return {"status": "pending_review"}
 
 
 @router.get("/actions", response_model=ActionList)

@@ -73,6 +73,17 @@ test("a planner starts a plan in the wizard and finds the draft in the Planning 
   await page.reload();
   const row = page.getByRole("listitem", { name });
   await expect(row).not.toContainText("Draft");
+  await row.getByRole("link", { name: "Recommendations" }).click();
+  await expect(page).toHaveURL(/actions\?.*plan=/);
+  await page.getByRole("combobox", { name: "Timeframe" }).click();
+  await page.getByRole("option", { name: "Before heat season", exact: true }).click();
+  const recommendations = page.getByRole("list", {
+    name: "Before heat season actions",
+  });
+  await expect(recommendations).toContainText("Counsel pregnant women on heat");
+  await expect(recommendations).toContainText("County heat early warning");
+  await expect(recommendations).not.toContainText("Cool shelters in markets");
+  await page.goto("/plan");
   await row.getByRole("link", { name: "Edit plan" }).click();
   await page
     .getByRole("navigation", { name: "Plan steps" })

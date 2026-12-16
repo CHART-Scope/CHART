@@ -49,7 +49,14 @@ export function actionTypeEmoji(actionType: string | undefined): string {
  * most, so returning to a place shows its list at once. */
 const heatActionCache = new Map<string, Action[]>();
 
-export function useHeatActions(geographyId: string) {
+// Same Airtable wording as Configure plan (chart.saved_plans.actions).
+const outcomeTags = new Map([
+  ["lbw", "Low birth weight"],
+  ["under_5_mortality", "Under-5 mortality"],
+  ["under_five_mortality", "Under-5 mortality"],
+]);
+
+export function useHeatActions(geographyId: string, outcomes?: readonly string[]) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{
     key: string;
@@ -82,8 +89,14 @@ export function useHeatActions(geographyId: string) {
     (current?.error ? undefined : heatActionCache.get(geographyId)) ??
     (current?.error ? [] : state?.actions) ??
     [];
+  const tags = outcomes?.map((code) => outcomeTags.get(code));
   return {
-    actions,
+    actions:
+      tags === undefined
+        ? actions
+        : actions.filter((action) =>
+            action.health_outcomes.some((tag) => tags.includes(tag)),
+          ),
     loading: current === undefined && actions.length === 0,
     error: current?.error ?? null,
     retry: () => setAttempt((n) => n + 1),

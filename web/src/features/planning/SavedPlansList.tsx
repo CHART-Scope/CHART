@@ -41,8 +41,8 @@ export function SavedPlansList({ plans, error, onRetry, onRemove }: Props) {
         <div className={styles.empty}>
           <Icon name="bookmark" size={18} />
           <p>
-            No saved plans yet. Open the dashboard, choose an outcome and view, then use{" "}
-            <strong>Save plan</strong> to keep it and its estimate here.
+            No saved plans yet. Use <strong>Configure plan</strong> on the dashboard,
+            then <strong>Save plan</strong>, to keep a plan here.
           </p>
         </div>
       ) : (

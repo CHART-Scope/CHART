@@ -16,7 +16,7 @@ from .principal import covers as _covers
 from .principal import readable as _readable
 
 # Signed-out visitors on an open installation (CHART_PUBLIC_READ) read
-# published estimates, assessments, actions and heat seasons everywhere.
+# published estimates, actions and heat seasons everywhere.
 PUBLIC_PRINCIPAL = Principal(
     user_id="public",
     scope_roots=("/",),
@@ -36,7 +36,6 @@ PUBLIC_PRINCIPAL = Principal(
                         "risk": "read",
                         "actions": "read",
                         "seasons": "read",
-                        "vra": "read",
                     },
                 ),
             ),

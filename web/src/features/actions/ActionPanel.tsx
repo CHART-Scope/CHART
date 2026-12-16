@@ -3,10 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 
 import { InlineSelect } from "@/components/InlineSelect";
-import type { ActionDocument } from "@/lib/actionsClient";
 
 import { costDots, type Action } from "./actionCatalog";
-import { ActionDocuments } from "./ActionDocuments";
+import { ActionAttachments, attachmentsOf } from "./ActionAttachments";
 import styles from "./ActionPanel.module.css";
 import { timingSeason } from "./planLabels";
 import { RichText } from "./RichText";
@@ -50,10 +49,10 @@ export function ActionPanel({
   const bodyRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const [activeSection, setActiveSection] = useState<SectionId>("overview");
-  const [previewing, setPreviewing] = useState<ActionDocument | null>(null);
-  // Escape closes an open PDF preview first, not the whole panel.
+  const [viewing, setViewing] = useState<number | null>(null);
+  // Escape closes an open attachment viewer first, not the whole panel.
   const previewOpen = useRef(false);
-  previewOpen.current = previewing !== null;
+  previewOpen.current = viewing !== null;
   const open = action !== null;
 
   useEffect(() => {
@@ -75,6 +74,7 @@ export function ActionPanel({
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
     setActiveSection("overview");
+    setViewing(null);
   }, [action?.id]);
 
   function jumpTo(id: SectionId) {
@@ -85,16 +85,24 @@ export function ActionPanel({
     body.scrollTo({ top: section.offsetTop, behavior: "smooth" });
   }
 
+  const attachments = action ? attachmentsOf(action) : [];
+  const hasEvidence = Boolean(
+    attachments.length || action?.references.length || action?.case_studies.length,
+  );
+  const visibleSections = hasEvidence ? sections : sections.slice(0, -1);
+
   function followScroll() {
     const body = bodyRef.current;
     if (!body) return;
     const atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 4;
     let current: SectionId = "overview";
-    for (const { id } of sections) {
+    for (const { id } of visibleSections) {
       const section = body.querySelector<HTMLElement>(`[data-section="${id}"]`);
       if (section && section.offsetTop - body.scrollTop < 80) current = id;
     }
-    setActiveSection(atBottom ? "evidence" : current);
+    setActiveSection(
+      atBottom ? visibleSections[visibleSections.length - 1].id : current,
+    );
   }
 
   const status = action ? progress.statusOf(action.id) : "not-started";
@@ -168,7 +176,7 @@ export function ActionPanel({
                 />
               </div>
               <nav className={styles.sectionNav} aria-label="Action sections">
-                {sections.map(({ id, label }) => (
+                {visibleSections.map(({ id, label }) => (
                   <button
                     key={id}
                     type="button"
@@ -264,40 +272,27 @@ export function ActionPanel({
                 ) : null}
               </section>
 
-              <section data-section="evidence" aria-label="Evidence">
-                <h3 className={styles.label}>Source references</h3>
-                <References items={action.references} />
-                {action.case_studies.length > 0 ? (
-                  <>
-                    <h3 className={styles.label}>Case studies</h3>
-                    <References items={action.case_studies} />
-                  </>
-                ) : null}
-                {action.images.length > 0 ? (
-                  <>
-                    <h3 className={styles.label}>Supporting images</h3>
-                    <ul className={styles.gallery}>
-                      {action.images.map((image) => (
-                        <li key={image.url}>
-                          <a href={image.url} target="_blank" rel="noopener noreferrer">
-                            <img
-                              src={image.url}
-                              alt={image.filename}
-                              loading="lazy"
-                              decoding="async"
-                            />
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                ) : null}
-                <ActionDocuments
-                  documents={action.documents}
-                  previewing={previewing}
-                  onPreview={setPreviewing}
-                />
-              </section>
+              {hasEvidence && (
+                <section data-section="evidence" aria-label="Evidence">
+                  <ActionAttachments
+                    attachments={attachments}
+                    open={viewing}
+                    onOpen={setViewing}
+                  />
+                  {action.references.length > 0 && (
+                    <>
+                      <h3 className={styles.label}>Source references</h3>
+                      <References items={action.references} />
+                    </>
+                  )}
+                  {action.case_studies.length > 0 ? (
+                    <>
+                      <h3 className={styles.label}>Case studies</h3>
+                      <References items={action.case_studies} />
+                    </>
+                  ) : null}
+                </section>
+              )}
             </div>
           </>
         ) : null}
