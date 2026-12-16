@@ -128,7 +128,7 @@ unknown.
 The dashboard offers the last twelve complete calendar months and any already
 stored months. For eligible model areas and planning roles, selecting a missing
 month submits the existing durable prediction request, polls it, and rereads the
-monthly results. Preparation continues in Dagster after navigation. Failure offers
+monthly results. Preparation continues in the worker after navigation. Failure offers
 a retry; the temperature scenario tool remains available while there are no
 monthly results. This preparation uses the model's existing three-month mean-Tmax
 input contract while the temperature display reads the separate ERA5 monthly peak.
