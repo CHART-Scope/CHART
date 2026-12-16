@@ -1,6 +1,10 @@
 FROM python:3.11-slim
 
-ENV DAGSTER_HOME=/opt/dagster/dagster_home
+# Debian security updates published since the base image was cut.
+RUN apt-get update \
+  && apt-get -y upgrade \
+  && rm -rf /var/lib/apt/lists/*
+
 ENV PIP_NO_CACHE_DIR=1
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
@@ -40,16 +44,16 @@ COPY pipelines/models pipelines/models
 # every release with MODEL_RELEASE_PLACE_SET_MISSING and the running API had
 # zero models - the dashboard's map and monthly endpoints both 500'd.
 COPY pipelines/places pipelines/places
-COPY orchestration/pyproject.toml orchestration/pyproject.toml
-COPY orchestration/src orchestration/src
-COPY orchestration/dagster.production.yaml /opt/dagster/dagster_home/dagster.yaml
 
-RUN python -m pip install --upgrade pip \
-  && python -m pip install './core[bedrock]' ./pipelines/era5_heat ./pipelines/seasonal_c3s ./pipelines/isimip_projection ./pipelines/boundaries ./orchestration \
-  && mkdir -p /opt/dagster/storage
+# pip is removed once everything is installed: nothing installs packages at
+# run time, and pip's vendored copy of pkg_resources is a known-vulnerable
+# setuptools that would otherwise ship in the image.
+RUN python -m pip install --upgrade pip 'setuptools>=78.1.1' 'wheel>=0.46.2' \
+  && python -m pip install './core[bedrock]' ./pipelines/era5_heat ./pipelines/seasonal_c3s ./pipelines/isimip_projection ./pipelines/boundaries \
+  && python -m pip uninstall -y pip
 
 WORKDIR /app/core
 
-EXPOSE 3000 3210
+EXPOSE 3210
 
 CMD ["python", "-m", "chart"]

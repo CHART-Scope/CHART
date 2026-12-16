@@ -28,6 +28,12 @@ RUN npm run build:web
 
 FROM node:22-alpine AS runtime
 
+# The server is `node web/server.js`; the npm and yarn CLIs the base image
+# ships are never used at run time and carry most of its known
+# vulnerabilities, so they do not ship.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+  /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
 WORKDIR /app
 
 ARG CHART_BUILD_ID=development

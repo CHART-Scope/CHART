@@ -27,7 +27,7 @@ type Options<T> = {
 
 /**
  * Encapsulates the "load precomputed dashboard payload, retry while a
- * Dagster job is preparing it" pattern.
+ * worker is preparing it" pattern.
  *
  * Loading is optimistic: we show the loading state on first call and on
  * every explicit retry, but *not* on the silent poll for an empty view,

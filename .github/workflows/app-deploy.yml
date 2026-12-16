@@ -13,7 +13,6 @@ on:
       - "docs/openapi/climate.json"
       - "infra/**"
       - "Makefile"
-      - "orchestration/**"
       - "package.json"
       - "package-lock.json"
       - "pipelines/**"
@@ -31,7 +30,6 @@ on:
       - "docs/openapi/climate.json"
       - "infra/**"
       - "Makefile"
-      - "orchestration/**"
       - "package.json"
       - "package-lock.json"
       - "pipelines/**"
@@ -66,9 +64,9 @@ jobs:
     env:
       DATABASE_URL: postgres://chart:chart@127.0.0.1:5432/chart
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22"
           cache: npm
@@ -77,7 +75,7 @@ jobs:
       - run: npx prettier --check .github README.md infra web/src web/.storybook web/*.json web/*.mjs web/*.ts package.json
       - run: npm run identity:test
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
 
@@ -85,7 +83,7 @@ jobs:
         run: >-
           python -m pip install -e 'core[dev]' -e 'pipelines/era5_heat[dev]'
           -e 'pipelines/seasonal_c3s[dev]' -e 'pipelines/boundaries[dev]'
-          -e 'pipelines/isimip_projection[dev]' -e orchestration
+          -e 'pipelines/isimip_projection[dev]'
 
       - name: Check Python formatting, lint, and types
         run: make python-check VENV_PYTHON=python
@@ -101,11 +99,11 @@ jobs:
       - name: Test Python application and pipelines
         env:
           CHART_E2E_POSTGRES_ADMIN_URL: postgresql+psycopg://chart:chart@127.0.0.1:5432/postgres
-        run: python -m pytest core/tests orchestration/tests pipelines/era5_heat/tests pipelines/seasonal_c3s/tests pipelines/isimip_projection/tests pipelines/boundaries/tests -q
+        run: python -m pytest core/tests pipelines/era5_heat/tests pipelines/seasonal_c3s/tests pipelines/isimip_projection/tests pipelines/boundaries/tests -q
 
-      - name: Validate Dagster and OpenAPI contracts
+      - name: Validate the worker and the OpenAPI contract
         run: |
-          python -c 'import dagster as dg; from chart_pipeline.definitions import defs; dg.Definitions.validate_loadable(defs)'
+          python -m chart.jobs.worker --help > /dev/null
           python -m chart.api.export_openapi --output docs/openapi/climate.json
           git diff --exit-code docs/openapi/climate.json
 
@@ -135,6 +133,39 @@ jobs:
           docker build --target config -t chart-keycloak-config:ci infra/keycloak
           docker run --rm chart-core:ci python -c 'from chart.api.app import app; assert "/climate/predict" in app.openapi()["paths"]'
 
+      # Known vulnerabilities in the images that ship. Critical findings fail
+      # the pull request; the full table is kept as an artifact.
+      - name: Scan deploy images
+        if: github.event_name == 'pull_request'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: chart-core:ci
+          format: table
+          output: trivy-core.txt
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+
+      - name: Scan web image
+        if: github.event_name == 'pull_request'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: chart-web:ci
+          format: table
+          output: trivy-web.txt
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+          skip-setup-trivy: true
+
+      - name: Keep the scan results
+        if: github.event_name == 'pull_request' && always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: image-scans
+          path: trivy-*.txt
+          retention-days: 30
+
   publish:
     name: Build and publish images
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
@@ -147,22 +178,22 @@ jobs:
       image_prefix: ${{ steps.image.outputs.prefix }}
       image_tag: ${{ github.sha }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Set image names
         id: image
         run: echo "prefix=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Build and push Python image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: core/Dockerfile
@@ -174,7 +205,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=core
 
       - name: Build and push web image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: web/Dockerfile
@@ -187,7 +218,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=web
 
       - name: Build and push model image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: pipelines/models
           target: final
@@ -199,7 +230,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=lbw
 
       - name: Build and push Keycloak image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: infra/keycloak
           push: true
@@ -210,7 +241,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=keycloak
 
       - name: Build and push Keycloak realm sync image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: infra/keycloak
           target: config
@@ -230,12 +261,12 @@ jobs:
       packages: read
     environment: dev
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       # Everything else ships in the images; the host keeps only these two
       # files, .env.prod and the pre-migration database backups.
       - name: Copy Compose configuration
-        uses: appleboy/scp-action@v1
+        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1
         with:
           host: ${{ secrets.AWS_APP_HOST }}
           username: ${{ secrets.AWS_APP_USER }}
@@ -246,7 +277,7 @@ jobs:
           overwrite: true
 
       - name: Pull and start release
-        uses: appleboy/ssh-action@v1.2.0
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         env:
           GHCR_TOKEN: ${{ github.token }}
           GHCR_USER: ${{ github.actor }}
@@ -322,7 +353,7 @@ jobs:
 
       - name: Show deployment diagnostics
         if: failure()
-        uses: appleboy/ssh-action@v1.2.0
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         with:
           host: ${{ secrets.AWS_APP_HOST }}
           username: ${{ secrets.AWS_APP_USER }}
