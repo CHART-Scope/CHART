@@ -90,7 +90,7 @@ def submit_prediction(
 ) -> PredictResponse | PredictionAcceptedResponse:
     """Create one versioned request and score it now when its inputs are stored.
 
-    Otherwise (observations still to be pulled) Dagster prepares and scores
+    Otherwise (observations still to be pulled) the worker prepares and scores
     it, and the caller polls the returned request.
     """
 
@@ -315,14 +315,14 @@ def score_inline_if_ready(
     """Score a fresh request now when its climate inputs are already stored.
 
     Scoring itself takes about two seconds (selecting the stored months and
-    one call to the model service). Through Dagster the same request waited
+    one call to the model service). Through the queue the same request waited
     a minute or more on run and process start-up, so a planner opening a
     month whose observations CHART already holds waited for nothing.
 
     The request is reserved and claimed under the same lease rules as the
-    Dagster sensor, so exactly one of the two can own it. Anything that is not
+    worker, so exactly one of the two can own it. Anything that is not
     an immediate success - observations still to be pulled, the model service
-    unavailable - hands the request back to the queue unchanged, and Dagster
+    unavailable - hands the request back to the queue unchanged, and the worker
     runs it exactly as before. This path only ever saves time.
     """
 
@@ -349,8 +349,10 @@ def score_inline_if_ready(
         return complete_prediction_request(
             request_id, lease_token=token, session_factory=session_factory
         )
-    except Exception:  # noqa: BLE001 - every failure falls back to Dagster
-        logger.info("prediction %s not scored inline; queued for Dagster", request_id)
+    except Exception:  # noqa: BLE001 - every failure falls back to the worker
+        logger.info(
+            "prediction %s not scored inline; queued for the worker", request_id
+        )
         _return_to_queue(request_id, token, session_factory=session_factory)
         return None
 
@@ -401,13 +403,13 @@ def reserve_queued_prediction_requests(
     *,
     session_factory=None,
     limit: int = 25,
-    owner: str = "dagster-sensor",
+    owner: str = "chart-worker",
     now: datetime | None = None,
 ) -> list[QueuedPredictionRequest]:
-    """Reserve queue entries before yielding deterministic Dagster run keys.
+    """Reserve queue entries before the worker starts on them.
 
     Reserving first closes the crash window between sensor evaluation and the
-    first job op. If Dagster never starts the run, the reservation expires and
+    worker step. If the worker never starts, the reservation expires and
     reconciliation emits a new attempt/run key.
     """
 

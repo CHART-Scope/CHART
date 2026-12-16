@@ -123,7 +123,7 @@ flowchart LR
     observed --> web2["Dashboard: Observed tab"]
 ```
 
-There is no Dagster job or R process on either path, and the tables are never
+There is no background job or R process on either path, and the tables are never
 copied into the database. A county either has a published file or the API
 returns `404 OUTLOOK_NOT_PUBLISHED`. Besides the ERA5 rows the observed view
 reads, the only database read is the country's
@@ -443,7 +443,7 @@ switching window 1 off stops monthly predictions for that country.
 
 ## Relation to the live scorer
 
-The older path scores each month on request: Dagster calls the R scorer and
+The older path scores each month on request: the worker calls the R scorer and
 writes `prediction_result`. It still runs, and the panel above it on the
 dashboard still uses it. The outlook does not depend on it. Retiring the live
 path is a separate change.

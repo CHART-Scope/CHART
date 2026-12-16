@@ -16,7 +16,7 @@ import type { IngestionJob } from "@/lib/climateDataClient";
 import styles from "./JobsCard.module.css";
 
 /**
- * Settings > Jobs: the background work running on the server's Dagster
+ * Settings > Jobs: the background work running on the server's worker
  * workers, newest first. It reads the same store as the top bar's drawer and
  * the Data tab, and checks again every few seconds while anything is queued
  * or running.

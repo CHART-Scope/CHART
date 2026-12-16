@@ -130,7 +130,7 @@ invent one.
   compact model artifacts.
 - **Python API** (`climate-api-run`, port 3210) — bootstrap, prediction,
   climate ingest.
-- **Dagster** (`dagster-run`, port 3002) — background prediction sensor.
+- **Worker** (`worker-run`) — background predictions, climate pulls and forecasts.
 - **Web app** (`web`, port 3100) — the wizard and dashboard.
 
 All four are launched with `-j4` so they come up in parallel. The Makefile

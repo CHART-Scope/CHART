@@ -17,7 +17,6 @@ updates:
   - package-ecosystem: "pip"
     directories:
       - "/core"
-      - "/orchestration"
       - "/pipelines/boundaries"
       - "/pipelines/era5_heat"
       - "/pipelines/isimip_projection"

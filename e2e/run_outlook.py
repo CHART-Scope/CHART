@@ -506,7 +506,6 @@ def main() -> int:
                             "e2e/test_actions_live.py",
                             "e2e/test_saved_plans_live.py",
                             "e2e/test_recommendations_live.py",
-                            "orchestration/tests/test_dagster_postgres_driver.py",
                             "-q",
                             "--tb=short",
                             "--junitxml=" + str(evidence / "api-junit.xml"),
