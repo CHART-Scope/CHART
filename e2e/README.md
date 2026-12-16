@@ -4,10 +4,9 @@ Run `make e2e`. Existing compatibility suites run first; the new
 `make e2e-outlook` target exercises the real API, PostGIS, Keycloak login and
 browser without intercepted requests or authentication overrides.
 
-`make e2e-orchestration` also drives the recent-month top-up: the real Dagster
-sensors and job pull two missing ERA5 months for two Kenyan counties from a
+`make e2e-jobs` also drives the recent-month top-up: the real worker pulls two missing ERA5 months for two Kenyan counties from a
 synthetic cached grid, apply each county's heatwave threshold, and leave
-evidence in `outputs/e2e/orchestration/recent-climate-top-up/`. `make e2e-core`
+evidence in `outputs/e2e/jobs/recent-climate-top-up/`. `make e2e-core`
 builds the core wheel and checks it ships every runtime JSON file
 (`outputs/e2e/core/package-data.json`).
 
@@ -79,7 +78,7 @@ India's stored-result fixtures verify retrieval and display, not a new R run.
 No observed model is assigned to the new districts or constituencies.
 
 Climate-pull recovery uses the same disposable API, identity service and
-PostGIS database, together with persisted Dagster run records. It verifies
+PostGIS database, together with a worker restart. It verifies
 failed/canceled worker recovery, retry creation, active-run preservation and
 administrator-only access. `make e2e-era5`, also included in `make e2e`, runs
 the actual ERA5 CLI against synthetic NetCDF caches with two download workers,

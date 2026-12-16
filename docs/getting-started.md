@@ -34,7 +34,7 @@ make run
 ```
 
 The first run starts the local infrastructure, applies database migrations,
-loads seed data, and starts the web, API, and Dagster processes. Keep this
+loads seed data, and starts the web, API and worker processes. Keep this
 terminal open while using CHART.
 
 After startup, open the service you need:
@@ -43,7 +43,6 @@ After startup, open the service you need:
 |---|---|
 | CHART web application | `http://127.0.0.1:3100` |
 | CHART API documentation | `http://127.0.0.1:3210/docs` |
-| Dagster | `http://127.0.0.1:3002` |
 | Keycloak | `http://127.0.0.1:8080` |
 | Mailpit inbox (sign-in codes, see [sign-in](sign-in.md)) | `http://127.0.0.1:8025` |
 
@@ -117,7 +116,7 @@ PRESET=madhya-pradesh make climate-materialize
 make dev
 ```
 
-`make dev` keeps Dagster running at `http://127.0.0.1:3002`. In another
+`make dev` keeps the background worker running (`chart.jobs.worker`). In another
 terminal, start the Python API:
 
 ```bash

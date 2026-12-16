@@ -1,58 +1,58 @@
 # Data pipeline
 
 The user chooses a place and a simple planning option. CHART resolves the exact
-three months. Dagster then saves the data before any model call.
+three months. The data is saved before any model call.
 
-## How the API and Dagster are coupled
+## How the API and the worker are coupled
 
-The API and Dagster do not call each other directly. Postgres is their durable
-handoff: the API writes a request, the Dagster sensor claims it, and the API
-polls the same row for progress and results.
+The API and the worker (`chart-worker`, `core/chart/jobs/`) do not call each
+other directly. Postgres is their durable handoff: the API writes a request
+and scores it inline when every input is already stored; otherwise the worker
+claims it, pulls what is missing, scores it, and the API polls the same row
+for progress and results.
 
 ```mermaid
 sequenceDiagram
     actor Planner
     participant API as FastAPI
     participant DB as Postgres
-    participant Sensor as Dagster sensor
-    participant Job as Dagster job
+    participant Worker as chart-worker
     participant ERA5 as ERA5 pipeline
     participant LBW as LBW R service
 
     Planner->>API: POST /climate/predict
     API->>DB: Insert or reuse prediction_request
     API-->>Planner: 202 + request_id + status_url
-    Sensor->>DB: Read queued requests
-    Sensor->>Job: Launch one idempotent run
-    Job->>DB: Read district_climate
+    Worker->>DB: Reserve queued requests (every few seconds)
+    Worker->>DB: Read district_climate
     alt requested months are missing
-        Job->>ERA5: Materialise requested geography
+        Worker->>ERA5: Pull the requested place's months
         ERA5->>DB: Upsert district_climate
     end
-    Job->>LBW: area + trimester + 3 monthly tmax values
-    LBW-->>Job: Conditional odds ratio
-    Job->>DB: Persist completed result
+    Worker->>LBW: area + trimester + 3 monthly tmax values
+    LBW-->>Worker: Conditional odds ratio
+    Worker->>DB: Persist completed result
     Planner->>API: GET status_url
     API->>DB: Read request status and result
     API-->>Planner: completed result
 ```
 
-Dagster owns execution, retries, logs, and run history. FastAPI owns request
-validation and HTTP responses. Postgres owns durable state. Redis is not part
-of this path.
+The worker owns execution and logs; a request's lease, heartbeat and the
+error code recorded on failure make every outcome visible from the row.
+FastAPI owns request validation and HTTP responses. Postgres owns durable
+state. There is no scheduler database and no queue broker.
 
 ### Country climate pulls
 
 Settings → Data queues a separate country-wide ERA5 pull. Its saved
-`climate_ingestion_job` records progress, and the climate sensor starts the
-Dagster run. The sensor also reconciles running jobs whose exact Dagster run
-has failed or been canceled. This covers native crashes and killed workers
-that cannot execute Python's error handler: the app shows
-`CLIMATE_PULL_INTERRUPTED` and permits a new request through **Retry**.
-Reconciliation preserves completed results and another run's ownership. An
-old timestamp alone never fails a pull, because Copernicus can queue a valid
-request for a long time. A stopped sensor must be restored before it can
-reconcile anything.
+`climate_ingestion_job` records progress, and the worker runs one pull at a
+time, oldest first. The worker is the only runner, so when it starts it
+records any pull still marked running as `CLIMATE_PULL_INTERRUPTED`: that
+covers crashes, redeploys and killed processes that never reached Python's
+error handler, and the app offers **Retry**. A pull that fails before or
+during the download is recorded failed with the error's code. An old
+timestamp alone never fails a pull, because Copernicus can queue a valid
+request for a long time.
 
 ERA5 year downloads can run concurrently. Their NetCDF cache validation
 serializes native file opening and closing within each worker process;
@@ -100,12 +100,11 @@ unset means no mirror). Mirrored files keep their cache keys and request
 sidecars, so provenance is unchanged. The server's model sync skips that
 prefix.
 
-Recent months are pulled before anyone asks. Every six hours the Dagster
-sensor `recent_climate_months_sensor` checks the two newest months ERA5 has
-published (it lands about six days after a month ends). When any configured
-place of a country lacks one, it queues a country pull for the missing months,
-which the ingestion sensor runs like an operator's pull from Settings > Jobs,
-and then scores the new months. A country with a pull in flight is skipped,
+Recent months are pulled before anyone asks. Every six hours the worker
+checks the two newest months ERA5 has published (it lands about six days
+after a month ends). When any configured place of a country lacks one, it
+queues a country pull for the missing months, runs it like an operator's pull
+from Settings > Jobs, and then scores the new months. A country with a pull in flight is skipped,
 and an automatic pull is not repeated within 24 hours of the last one, so a
 place the grid cannot cover does not trigger a pull every evaluation. A planner therefore reads last month from the database
 instead of waiting on a Copernicus download.
@@ -173,20 +172,15 @@ Run and inspect:
 
 ```bash
 make migrate
-make dagster-run
 make climate-api
-PRESET=madhya-pradesh make climate-materialize
-make dev                  # Dagster UI — http://127.0.0.1:3002
+make dev                  # the worker, logging each tick's work
+make worker-run           # the worker alone; CLIMATE_USE_FIXTURE=1 for sample data
 ```
 
-The dashboard shows the request ID, Dagster run ID, each monthly value and
+The dashboard shows the request ID, the worker run ID, each monthly value and
 source, model release, only the place's validated model results, and any warning. A
 next-hot-season plan waits in Postgres and is queued automatically when C3S can
 cover the season.
-
-`PRESET` selects a geography partition (`madhya-pradesh`, `kajiado`, …). Materialisation
-writes wide CSVs under `data/` and, when `DATABASE_URL` is set, loads **long-format**
-rows into `district_climate`.
 
 ## Row shape
 
@@ -194,22 +188,29 @@ Postgres stores one row per admin unit × month × variable × climate run. A 60
 window with three variables (`tmax`, `tmin`, `precip`) yields 180 rows — not 60 wide
 columns. See `core/README.md` for the rationale.
 
-## Orchestration package
+## The worker
 
-Dagster definitions live in `orchestration/src/chart_pipeline/`:
+`core/chart/jobs/` holds the background work as plain functions, and
+`chart-worker` (`chart.jobs.worker`) runs them:
 
-- `definitions.py` — climate asset, monthly schedule, and on-demand prediction sensor/job
+- `prediction.py` — claim a queued request, store its climate inputs, score it
+- `climate_pull.py` — run one queued country pull and score the new months
+- `climate_inputs.py` — decide which months of which source a place lacks and load them
+- `worker.py` — the loop: predictions on a small thread pool, one pull at a
+  time, the six-hourly recent-month check, the daily seasonal-forecast check,
+  interrupted-pull recovery on start, a heartbeat file for the health check
 
-Full operator notes: [orchestration/README.md](https://github.com/CHART-Scope/CHART/blob/dev/orchestration/README.md)
-in the repository.
+`chart-worker --once` runs one tick and waits for its work; the E2E suites
+use it. In production it is the `chart-worker` compose service.
 
 ## Handoff to the Python API
 
-After materialisation, the climate predict API reads `district_climate` for preview and
-LBW prediction. A preview still returns a manual `pull_hint`. Every new LBW outcome request
-returns `202 Accepted`, persists an idempotent `prediction_request`, and is picked up by
-`pending_prediction_requests_sensor`. Its Dagster run skips ERA5 when the required months
-already exist and materialises only the requested geography when they are missing.
+The climate predict API reads `district_climate` for preview and LBW
+prediction. A preview still returns a manual `pull_hint`. Every new LBW
+outcome request returns `202 Accepted` and persists an idempotent
+`prediction_request`; it is scored inline when the required months already
+exist, and otherwise the worker pulls only the requested place's missing
+months before scoring.
 
 See [Modeling](modeling.md) for the scorer's inputs, artifact provenance, and
 interpretation limits.

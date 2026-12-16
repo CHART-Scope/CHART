@@ -89,8 +89,8 @@ Then sign in at `https://your-domain` as `admin` with the initial password.
   `terraform/`; 35 days are kept there.
 - Shell access: AWS Systems Manager Session Manager, which needs no open
   SSH port.
-- Dagster's UI listens on the host only, `127.0.0.1:3000`; reach it with an
-  SSM or SSH port-forward.
+- Background work (predictions, climate pulls, forecasts) runs in the `chart-worker`
+  container; `docker logs chart-worker` shows what it is doing.
 - Named Docker volumes hold application data, model files, climate outputs
   and certificates; the host otherwise keeps only the three files above.
 

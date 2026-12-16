@@ -61,13 +61,13 @@ mirror succeed).
 ## Model artifacts on S3
 
 Load observed climate history once per country after the outlooks are
-installed and registered, from `~/chart-deploy/aws`. The Dagster code container
+installed and registered, from `~/chart-deploy/aws`. The worker container
 holds the Copernicus key and the ERA5 cache volume:
 
 ```bash
-docker compose --env-file .env.prod exec -T chart-dagster-code \
+docker compose --env-file .env.prod exec -T chart-worker \
   python -m chart.climate.history backfill --country IN --years 20
-docker compose --env-file .env.prod exec -T chart-dagster-code \
+docker compose --env-file .env.prod exec -T chart-worker \
   python -m chart.climate.history verify --country IN --years 20
 ```
 
@@ -120,8 +120,8 @@ Database backups are created in `~/chart-deploy/aws/backups` before migrations
 and kept for 14 days on the host; every night at 02:00 UTC an SSM State
 Manager association dumps the database again and copies the dumps to the
 private backups bucket, where they are kept for 35 days
-(`infra/aws/terraform/host.tf`). Postgres, models, climate outputs, Dagster
-state, and Caddy certificates use named Docker volumes.
+(`infra/aws/terraform/host.tf`). Postgres, models, climate outputs and
+Caddy certificates use named Docker volumes.
 
 The climate worker sets `ERA5_CACHE_DIR=/opt/chart/data/climate/era5-cache` on
 the existing climate volume. Deploy the updated code and compose configuration

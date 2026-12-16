@@ -17,7 +17,7 @@ Alliance.
 
 - `web`: the canonical Next planning interface and design system.
 - `core`: the single FastAPI application API and analytical engine.
-- `orchestration`: Dagster jobs that fetch climate data before running a model.
+- `core/chart/jobs`: the background worker that fetches climate data before running a model.
 - `pipelines`: climate adapters, boundaries, and versioned model runtimes.
 - `infra`: local and EC2 deployment.
 
@@ -44,7 +44,6 @@ Open:
 - Risk dashboard: `http://127.0.0.1:3100/dashboard/<place>`
 - Design system: `http://127.0.0.1:3100/design-system`
 - Python API docs: `http://127.0.0.1:3210/docs`
-- Dagster: `http://127.0.0.1:3002`
 - R prediction model health: `http://127.0.0.1:8000/health`
 - Keycloak: `http://127.0.0.1:8080`
 
@@ -64,7 +63,7 @@ renders the live token and component gallery.
 ```bash
 make migrate
 make climate-api
-make dagster-run
+make worker-run
 make lbw-run
 make web
 make verify
@@ -83,7 +82,7 @@ Load observed climate history once per country after setup (see
 make climate-backfill COUNTRY=IN YEARS=2
 ```
 
-The dashboard reads stored data only; a six-hourly Dagster sensor keeps the
+The dashboard reads stored data only; the worker's six-hourly check keeps the
 newest months current. What the dashboard shows: [docs/dashboard.md](docs/dashboard.md).
 
 ## Digital public good and licence

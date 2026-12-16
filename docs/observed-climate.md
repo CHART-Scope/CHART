@@ -55,9 +55,9 @@ it (`docker compose run` containers are not replaced by `up -d`):
 
 ```bash
 cd ~/chart-deploy/aws
-docker compose --env-file .env.prod run --rm --no-deps -T chart-dagster-code \
+docker compose --env-file .env.prod run --rm --no-deps -T chart-worker \
   python -m chart.climate.history backfill --country IN --years 20
-docker compose --env-file .env.prod run --rm --no-deps -T chart-dagster-code \
+docker compose --env-file .env.prod run --rm --no-deps -T chart-worker \
   python -m chart.climate.history score --country IN --years 20
 ```
 

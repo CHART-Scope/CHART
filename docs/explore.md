@@ -101,7 +101,7 @@ with the forecast repeated over its lags, the release's interactive
 profile). `python -m chart.climate.seasonal_forecast build --country KE`
 builds an issue and saves it to `MODEL_CACHE_DIR/forecasts/{country}-{issue}.json`
 (downloads are kept under `ERA5_CACHE_DIR/c3s-seasonal`, so a rebuild does not
-queue at the CDS again); the Dagster `seasonal_forecast_sensor` checks daily and
+queue at the CDS again); the worker checks daily and
 rebuilds both countries when C3S publishes a new issue. Beyond six months
 forecast skill is too low to show; the projections start in the next
 five-year period.
