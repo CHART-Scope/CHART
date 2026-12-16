@@ -176,14 +176,13 @@ def _covering_cache(
     return None
 
 
-#: A public copy of retained acquisitions, laid out like the cache directory
+#: A shared copy of retained acquisitions, laid out like the cache directory
 #: (``<key>.nc`` beside ``<key>.json``). An identical request is read from it
-#: instead of waiting in the Copernicus queue. ``ERA5_MIRROR_URL=`` disables it.
-#: The bucket is in eu-north-1: another region's endpoint answers 301 with no
-#: redirect to follow, so every lookup would miss.
-DEFAULT_MIRROR_URL = (
-    "https://chart-predictive-models.s3.eu-north-1.amazonaws.com/era5-cache"
-)
+#: instead of waiting in the Copernicus queue. ``ERA5_MIRROR_URL`` names it:
+#: an ``s3://bucket/prefix`` read with the process's AWS credentials (the
+#: deployment's private bucket), or an ``https://`` prefix for a mirror
+#: someone else serves. Unset, there is no mirror.
+DEFAULT_MIRROR_URL = ""
 
 
 def _fetch_mirror(key: str, nc_path: Path, meta_path: Path) -> bool:
@@ -193,11 +192,14 @@ def _fetch_mirror(key: str, nc_path: Path, meta_path: Path) -> bool:
         return False
     partial = nc_path.with_name(f".{nc_path.name}.{secrets.token_hex(8)}.partial")
     try:
-        with urllib.request.urlopen(f"{base}/{key}.json", timeout=30) as response:
-            sidecar = response.read()
-        with urllib.request.urlopen(f"{base}/{key}.nc", timeout=60) as response:
-            with partial.open("wb") as stream:
-                shutil.copyfileobj(response, stream)
+        if base.startswith("s3://"):
+            sidecar = _mirror_s3_copy(base, key, partial)
+        else:
+            with urllib.request.urlopen(f"{base}/{key}.json", timeout=30) as response:
+                sidecar = response.read()
+            with urllib.request.urlopen(f"{base}/{key}.nc", timeout=60) as response:
+                with partial.open("wb") as stream:
+                    shutil.copyfileobj(response, stream)
         if not _cached_path_ok(partial):
             return False
         os.replace(partial, nc_path)
@@ -208,6 +210,27 @@ def _fetch_mirror(key: str, nc_path: Path, meta_path: Path) -> bool:
         return False
     finally:
         partial.unlink(missing_ok=True)
+
+
+def _mirror_s3_copy(base: str, key: str, partial: Path) -> bytes:
+    """Download ``<key>.nc`` into ``partial`` from a private S3 mirror and
+    return the sidecar bytes. Any S3 failure is raised as ``OSError`` so the
+    caller logs a miss and asks Copernicus instead."""
+    import boto3
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    bucket, _, prefix = base[len("s3://") :].partition("/")
+    prefix = f"{prefix}/" if prefix else ""
+    client = boto3.client("s3")
+    try:
+        sidecar = client.get_object(Bucket=bucket, Key=f"{prefix}{key}.json")[
+            "Body"
+        ].read()
+        with partial.open("wb") as stream:
+            client.download_fileobj(bucket, f"{prefix}{key}.nc", stream)
+    except (BotoCoreError, ClientError) as exc:
+        raise OSError(f"mirror {base} has no {key}: {exc}") from exc
+    return sidecar
 
 
 def download_metadata(result: DownloadResult) -> dict:

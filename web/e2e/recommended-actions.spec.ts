@@ -477,7 +477,10 @@ async function serveFeedFiles(page: Page) {
   const pdf = Buffer.from(
     "%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
   );
-  await page.route(`${FEED_FILES}/**`, (route: Route) =>
+  // The browser asks the API for the feed's files; the feed's own URLs are
+  // never requested, since the bucket behind them is private.
+  await page.route(`${FEED_FILES}/**`, (route: Route) => route.abort("failed"));
+  await page.route("**/api/chart/actions/files/**", (route: Route) =>
     route.fulfill(
       route.request().url().endsWith(".pdf")
         ? { body: pdf, contentType: "application/pdf" }
@@ -505,7 +508,7 @@ test("reference attachments open in a viewer, and a PDF downloads from there", a
   const viewer = page.getByRole("dialog", { name: "Cool ward.png" });
   await expect(viewer.getByRole("img", { name: "Cool ward.png" })).toHaveAttribute(
     "src",
-    `${FEED_FILES}/images/attWard.png`,
+    "/api/chart/actions/files/images/attWard.png",
   );
   await expect(viewer.getByText("1 of 2")).toBeVisible();
   await expect(viewer.getByRole("link", { name: "Download PDF" })).toHaveCount(0);
@@ -514,7 +517,7 @@ test("reference attachments open in a viewer, and a PDF downloads from there", a
   const pdf = page.getByRole("dialog", { name: "Heat guide.pdf" });
   await expect(pdf.locator("iframe")).toHaveAttribute(
     "src",
-    `${FEED_FILES}/documents/attGuide.pdf`,
+    "/api/chart/actions/files/documents/attGuide.pdf",
   );
   const download = pdf.getByRole("link", { name: "Download PDF" });
   await expect(download).toHaveAttribute(

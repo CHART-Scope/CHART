@@ -100,15 +100,17 @@ Airtable base                 GitHub Action               Public S3 bucket      
 
 1. **Curators edit in Airtable.** A row reaches the app only when its
    **Status** is **Published**. Draft and Declined rows never leave Airtable.
-2. **The publisher copies Published rows to a public file.** It runs hourly,
+2. **The publisher copies Published rows to a feed file.** It runs hourly,
    on demand, or when Airtable asks it to (below). It writes only the
-   allowed fields to the feed.
-3. **The app reads that public file.** It needs no Airtable account or key.
-   Anyone who runs CHART gets the same actions, and can point it at their
-   own file instead.
+   allowed fields to the feed, and copies pictures and PDFs beside it.
+3. **The app reads that file**, from the deployment's private bucket with
+   its own AWS role. It needs no Airtable account or key. Anyone who runs
+   CHART can point it at their own feed instead, or use the copy bundled
+   with the app.
 
-The public feed:
-<https://chart-actions-repository.s3.eu-north-1.amazonaws.com/v1/actions.json>
+The app serves the feed's pictures and PDFs to browsers itself
+(`/actions/files/...`), so nothing in the bucket is reachable without
+signing in to AWS.
 
 ## What curators need to know
 
@@ -190,9 +192,9 @@ The API (`core/chart/actions/feed.py`) reads `CHART_ACTIONS_URL`:
 
 | `CHART_ACTIONS_URL` | Effect |
 | --- | --- |
-| unset | The CHART public feed above |
-| a URL | Your own feed, in the format below |
-| empty | Only the bundled copy, no network |
+| unset or empty | Only the bundled copy, no network |
+| `s3://bucket/key` | A private feed, read with the process's AWS credentials (on the server, the instance role). The deployment sets `s3://chart-actions-repository/v1/actions.json` |
+| `https://…` | A feed someone serves publicly, in the format below |
 
 - The feed is cached for `CHART_ACTIONS_CACHE_SECONDS` (default 300).
 - If the feed cannot be read, or fails validation, the API keeps serving the
@@ -200,6 +202,11 @@ The API (`core/chart/actions/feed.py`) reads `CHART_ACTIONS_URL`:
   way it retries after the cache period.
 - `GET /actions` reports which copy it served (`source`: `feed` or
   `bundled`) and the feed's `published_at`.
+- `GET /actions/files/{images|documents}/{name}` serves a picture, a PDF
+  preview or a PDF inline, and `GET /actions/documents/{name}` serves a PDF
+  as a download, both read from beside the feed the same way as the feed.
+  Only files the current feed names are served. The web app rewrites every
+  feed URL to these routes, so the bucket needs no public access.
 
 `GET /actions?geography=<id>` returns the actions for that place's country,
 in that country's wording. Without a geography it returns every action with
@@ -285,9 +292,11 @@ containing any field not listed below fails validation and is not served.
 
 ## What is stored where on S3
 
-Bucket `chart-actions-repository` (`eu-north-1`). It holds only the action
-repository, so its public read never exposes anything else. The publisher's
-`--bucket`, `--region` and `--prefix` options change where it writes.
+Bucket `chart-actions-repository` (`eu-north-1`), private: Block Public
+Access is on, versions are kept for 90 days, and only the host's instance
+role reads it and only the publisher's role writes it
+(`infra/aws/terraform`). The publisher's `--bucket`, `--region` and
+`--prefix` options change where it writes.
 
 | Key | Written | Purpose |
 | --- | --- | --- |
@@ -317,53 +326,26 @@ In the console: **S3 → Create bucket**, name `chart-actions-repository`,
 region **Europe (Stockholm) eu-north-1**, keep **ACLs disabled**, defaults
 for the rest.
 
-### 2. Let anyone read it
+### 2. Keep it private and let the host read it
 
-The feed is public by design. Allow a bucket policy to grant public reads:
+The actions are public content, but the bucket is not a public endpoint:
+the app serves the feed, so nothing on S3 needs anonymous access. The
+Terraform root in `infra/aws/terraform` sets this up (Block Public Access,
+versioning, a TLS-only bucket policy, and read access for the host's
+instance role on `v1/*`). By hand, the equivalent is:
 
 ```bash
 aws s3api put-public-access-block --bucket chart-actions-repository \
   --public-access-block-configuration \
-  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=false,RestrictPublicBuckets=false
+  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+aws s3api put-bucket-versioning --bucket chart-actions-repository \
+  --versioning-configuration Status=Enabled
 ```
 
-In the console: **Permissions → Block public access → Edit**. Untick the two
-"bucket policies" options and keep the two "ACLs" options ticked.
-
-Then add the bucket policy. It allows reading and listing, and nothing else:
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Sid": "PublicReadActionRepository",
-      "Effect": "Allow",
-      "Principal": "*",
-      "Action": "s3:GetObject",
-      "Resource": "arn:aws:s3:::chart-actions-repository/*"
-    },
-    {
-      "Sid": "PublicListActionRepository",
-      "Effect": "Allow",
-      "Principal": "*",
-      "Action": "s3:ListBucket",
-      "Resource": "arn:aws:s3:::chart-actions-repository"
-    }
-  ]
-}
-```
-
-```bash
-aws s3api put-bucket-policy --bucket chart-actions-repository --policy file://bucket-policy.json
-```
-
-Listing lets people browse the archive. Leave out the second statement if
-you would rather not allow it.
-
-Optionally turn on **Bucket Versioning** (Properties → Bucket Versioning).
-It keeps every overwritten `actions.json` even if the archive copy is
-deleted.
+and an IAM policy on the server's role allowing `s3:GetObject` on
+`arn:aws:s3:::chart-actions-repository/v1/*` and `s3:ListBucket` on the
+bucket. Versioning keeps every overwritten `actions.json` even if the
+archive copy is deleted.
 
 ### 3. Let GitHub sign in to AWS without stored keys
 
@@ -440,11 +422,13 @@ gh variable set AWS_ACTIONS_PUBLISH_ROLE_ARN --repo CHART-Scope/CHART \
 ```bash
 gh workflow run publish-actions.yml --repo CHART-Scope/CHART
 gh run watch --repo CHART-Scope/CHART      # pick the Publish actions run
-curl -s https://chart-actions-repository.s3.eu-north-1.amazonaws.com/v1/actions.json | head -c 300
+aws s3 cp s3://chart-actions-repository/v1/actions.json - | head -c 300
 ```
 
-The deployed app picks the feed up within 5 minutes, with no redeploy. It
-reads this URL by default.
+The deployed app picks the feed up within 5 minutes, with no redeploy. The
+deployment points `CHART_ACTIONS_URL` at this object
+(`infra/aws/docker-compose.yml`); `GET /actions` reports `source: feed`
+once it has been read.
 
 ### Optional: publish the moment a row is published
 

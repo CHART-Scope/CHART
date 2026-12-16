@@ -94,10 +94,11 @@ validated windows; `python -m chart.climate.history score --country IN
 --years N` re-scores stored months after a model or window change.
 
 Before asking Copernicus, the downloader looks in the local cache and then in
-the public mirror `ERA5_MIRROR_URL` (default
-`https://chart-predictive-models.s3.eu-north-1.amazonaws.com/era5-cache`; set it
-empty to disable). Mirrored files keep their cache keys and request sidecars,
-so provenance is unchanged. The server's model sync skips that prefix.
+the mirror named by `ERA5_MIRROR_URL` (the deployment sets
+`s3://chart-predictive-models/era5-cache`, read with the instance role;
+unset means no mirror). Mirrored files keep their cache keys and request
+sidecars, so provenance is unchanged. The server's model sync skips that
+prefix.
 
 Recent months are pulled before anyone asks. Every six hours the Dagster
 sensor `recent_climate_months_sensor` checks the two newest months ERA5 has

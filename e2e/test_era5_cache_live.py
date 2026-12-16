@@ -145,19 +145,96 @@ def test_parallel_cached_era5_pull_persists_monthly_results(tmp_path: Path) -> N
         manifest.write_text(json.dumps(record, indent=2) + "\n")
 
 
-def test_the_public_mirror_serves_a_retained_grid(tmp_path: Path) -> None:
-    """Regression: the mirror address named eu-west-2 while the bucket is in
-    eu-north-1; S3 answered 301 with nothing to follow, so every install
-    missed the mirror and queued at Copernicus for grids already published."""
+def test_no_mirror_is_consulted_unless_one_is_configured(tmp_path: Path) -> None:
+    """The mirror used to default to a public bucket URL. The bucket is private
+    now and the default is no mirror: an install that sets nothing asks
+    Copernicus and never touches the network for a mirror. The credentialed
+    read of the private mirror is covered by ``test_private_buckets_live``."""
     from era5_heat import cds_client
 
-    # A grid published to the mirror on 6 Nov 2026 (Madhya Pradesh ERA5).
     key = "000c00a337495bad"
     nc_path = tmp_path / f"{key}.nc"
     meta_path = tmp_path / f"{key}.json"
     os.environ.pop("ERA5_MIRROR_URL", None)
 
-    assert cds_client._fetch_mirror(key, nc_path, meta_path)
-    assert cds_client._cached_path_ok(nc_path)
-    assert json.loads(meta_path.read_text())
-    assert nc_path.stat().st_size > 100_000
+    assert cds_client.DEFAULT_MIRROR_URL == ""
+    assert not cds_client._fetch_mirror(key, nc_path, meta_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_weather_notebook_compares_final_daily_highs(tmp_path: Path) -> None:
+    """Run the published notebook on disposable NetCDF and point-series files."""
+    root = Path(__file__).resolve().parents[1]
+    notebook = root / "pipelines/era5_heat/notebooks/weather_comparison.ipynb"
+    cells = json.loads(notebook.read_text())["cells"]
+    script = tmp_path / "comparison.py"
+    script.write_text(
+        "\n\n".join("".join(c["source"]) for c in cells if c["cell_type"] == "code")
+    )
+    hours = pd.date_range("2026-08-01", periods=744, freq="h")
+    grid = xr.Dataset(
+        {
+            "t2m": (
+                ("valid_time", "latitude", "longitude"),
+                np.full((744, 9, 9), 300.15),
+            )
+        },
+        coords={
+            "valid_time": hours,
+            "latitude": np.arange(0.5, -1.75, -0.25),
+            "longitude": np.arange(36, 38.25, 0.25),
+        },
+    )
+    grid.t2m.attrs["units"] = "K"
+    grid.to_netcdf(tmp_path / "era5.nc")
+    point = {
+        "variable": "temperature_2m_max",
+        "unit": "K",
+        "version": "fixture",
+        "lat": -0.5,
+        "lon": 37.0,
+        "values": [
+            {"date": "2026-08-01", "value": 302.15, "status": "final"},
+            {"date": "2026-08-02", "value": 310.15, "status": "provisional"},
+        ],
+    }
+    response = tmp_path / "weather.json"
+    land = tmp_path / "land.csv"
+    land.write_text("date,tmax_c,lon,lat\n2026-08-01,28,37,-0.5\n")
+    records = tmp_path / "calibration_records_temperature_2m_max.csv"
+    records.write_text(
+        "station_id,date,lon,lat,observed,raw_land,stage1_value,predicted\n"
+        "A,2026-08-01,37,-0.5,302.15,299.15,301.15,302.15\n"
+        "A,2026-09-01,37,-0.5,270,270,270,270\n"
+        "B,2026-08-01,40,-0.5,280,280,280,280\n"
+    )
+    env = dict(
+        os.environ,
+        CHART_STATION_RECORDS=str(records),
+        CHART_ERA5_FILE=str(tmp_path / "era5.nc"),
+        CHART_WEATHER_JSON=str(response),
+        CHART_LAND_CSV=str(land),
+    )
+
+    def run():
+        response.write_text(json.dumps(point))
+        return subprocess.run(
+            [sys.executable, str(script)],
+            cwd=root,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=60,
+        )
+
+    result = run()
+    assert result.returncode == 0, result.stderr
+    assert "Downscaled minus ERA5 matched days 1 missing 30" in result.stdout
+    assert "(°C) 2.0 2.0 2.0" in result.stdout
+    assert "Downscaled minus Land matched days 1 missing 30" in result.stdout
+    assert "Matched station-days 1 of 3 stations 1" in result.stdout
+    assert "MAE gain vs ERA5 2.0" in result.stdout
+    assert "MAE gain vs raw_land 3.0" in result.stdout
+    point["variable"] = "temperature_2m"
+    rejected = run()
+    assert rejected.returncode != 0 and "AssertionError" in rejected.stderr

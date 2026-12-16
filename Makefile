@@ -169,7 +169,7 @@ WORKBOOK ?= pipelines/vra/data/mp-ceew/ceew_vra_workbook_2026-11-24.xlsx
 vra-load:
 	PYTHONPATH=core $(VENV_PYTHON) -m chart.vra.load $(WORKBOOK)
 
-e2e: e2e-orchestration e2e-core e2e-access e2e-web e2e-era5 e2e-outlook
+e2e: e2e-orchestration e2e-core e2e-access e2e-web e2e-era5 e2e-infra e2e-outlook
 
 # The Kenya API through HTTP and a database: the observed scorer against the
 # modeller's R validation cases, and the published outlook. The VRA suite
@@ -199,6 +199,15 @@ e2e-outlook:
 e2e-era5:
 	mkdir -p outputs/e2e/sandbox-climate-recovery/era5-cache
 	$(VENV_PYTHON) -m pytest e2e/test_era5_cache_live.py -q --junitxml=outputs/e2e/sandbox-climate-recovery/era5-cache/junit.xml
+
+# The AWS account as deployed (infra/aws/terraform): anonymous reads of the
+# buckets are refused, every CHART bucket blocks public access and keeps
+# versions, and the application reads the feed and the ERA5 mirror with
+# credentials. Needs a signed-in AWS session for the CHART account.
+.PHONY: e2e-infra
+e2e-infra:
+	mkdir -p outputs/e2e/infra
+	$(VENV_PYTHON) -m pytest e2e/test_private_buckets_live.py -q --junitxml=outputs/e2e/infra/junit.xml
 
 e2e-web:
 	$(NPM) run e2e:web

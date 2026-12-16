@@ -7,6 +7,7 @@ import { InlineSelect } from "@/components/InlineSelect";
 import { costDots, type Action } from "./actionCatalog";
 import { ActionAttachments, attachmentsOf } from "./ActionAttachments";
 import styles from "./ActionPanel.module.css";
+import { fileUrl } from "./fileUrl";
 import { timingSeason } from "./planLabels";
 import { RichText } from "./RichText";
 import {
@@ -195,7 +196,7 @@ export function ActionPanel({
                 {action.thumbnail ? (
                   <img
                     className={styles.cover}
-                    src={action.thumbnail.url}
+                    src={fileUrl(action.thumbnail.url)}
                     alt=""
                     decoding="async"
                   />

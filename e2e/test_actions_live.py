@@ -250,6 +250,37 @@ def test_a_published_pdf_downloads_under_its_own_name():
         )
 
 
+def test_published_pictures_and_pdfs_are_served_inline_by_the_api():
+    """The feed's files sit in a private bucket, so the browser gets them from
+    the API: thumbnails and pictures as images, PDFs inline for the viewer."""
+    feed = os.environ["CHART_E2E_AI_STUB"] + "/v1/actions.json"
+    with api_process(feed) as url:
+        picture = httpx.get(url + "/actions/files/images/attE2EThumb00001.png")
+        assert picture.status_code == 200, picture.text
+        assert picture.headers["content-type"] == "image/png"
+        assert picture.headers["content-disposition"] == "inline"
+        assert (
+            picture.content == (FEED_DIR / "images/attE2EThumb00001.png").read_bytes()
+        )
+
+        inline = httpx.get(url + "/actions/files/documents/attE2EGuide00001.pdf")
+        assert inline.status_code == 200
+        assert inline.headers["content-type"] == "application/pdf"
+        assert inline.headers["content-disposition"] == "inline"
+
+        # Only files the current feed names, in the two folders it writes.
+        assert (
+            httpx.get(url + "/actions/files/images/attE2EUnknown001.png").status_code
+            == 404
+        )
+        assert httpx.get(
+            url + "/actions/files/other/attE2EThumb00001.png"
+        ).status_code in (404, 422)
+        assert httpx.get(
+            url + "/actions/files/images/..%2Factions.json"
+        ).status_code in (404, 422)
+
+
 @contextmanager
 def api_process(feed_url: str, **settings: str) -> Iterator[str]:
     """A fresh API on its own port reading the action feed at ``feed_url``."""

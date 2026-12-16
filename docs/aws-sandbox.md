@@ -47,6 +47,17 @@ for a non-local callback.
 Create `~/chart-deploy/aws/.env.prod` before the first deployment. Preserve the
 existing `POSTGRES_PASSWORD` when retaining an existing database volume.
 
+## The account as code
+
+Buckets, the host's role and S3 permissions, the GitHub OIDC trust, the
+nightly database backup and the account-level guardrails (Block Public
+Access, EBS default encryption, GuardDuty) are declared in
+[`infra/aws/terraform`](https://github.com/CHART-Scope/CHART/blob/dev/infra/aws/terraform/README.md).
+No bucket is public; the application reads them with the instance role.
+`make e2e-infra` checks the deployed account from outside (anonymous reads
+refused) and from inside (credentialed reads of the feed and the ERA5
+mirror succeed).
+
 ## Model artifacts on S3
 
 Load observed climate history once per country after the outlooks are
@@ -106,8 +117,11 @@ docker logs --tail 100 chart-core
 ```
 
 Database backups are created in `~/chart-deploy/aws/backups` before migrations
-and kept for 14 days. Postgres, models, climate outputs, Dagster state, and
-Caddy certificates use named Docker volumes.
+and kept for 14 days on the host; every night at 02:00 UTC an SSM State
+Manager association dumps the database again and copies the dumps to the
+private backups bucket, where they are kept for 35 days
+(`infra/aws/terraform/host.tf`). Postgres, models, climate outputs, Dagster
+state, and Caddy certificates use named Docker volumes.
 
 The climate worker sets `ERA5_CACHE_DIR=/opt/chart/data/climate/era5-cache` on
 the existing climate volume. Deploy the updated code and compose configuration

@@ -1,133 +1,106 @@
-# AWS deployment
+# Deploying CHART on AWS
 
-GitHub Actions builds CHART once and publishes commit-tagged images to GitHub
-Container Registry. The EC2 host does not clone the repository or build images.
-It pulls the requested image tag and runs Docker Compose. The host holds only
-what Compose reads:
+CHART runs as a Docker Compose stack on one EC2 host behind Caddy, with
+PostgreSQL/PostGIS on the host and model files, the action feed and climate
+grids in private S3 buckets. Images come from GitHub Container Registry; the
+host builds nothing. This page is what an operator needs to stand it up.
+Scope's own sandbox, its GitHub deploy workflow and its secrets are
+described in [docs/aws-sandbox.md](../../docs/aws-sandbox.md).
 
-```txt
-~/chart-deploy/aws/
-  docker-compose.yml   copied by each deploy
-  Caddyfile            copied by each deploy
-  .env.prod            your settings and secrets (never in an image)
-  backups/             database dumps taken before migrations (14 days)
-```
+## What you need
 
-Each deploy deletes anything else there, including the `~/chart-deploy/keycloak`
-folder earlier releases copied. Keycloak's theme, email-code plugin and realm
-seed are built into the `chart-keycloak` image (`infra/keycloak/Dockerfile`).
+- An EC2 instance (2 vCPU and 8 GB is enough for one country) running
+  Ubuntu with Docker and the Compose plugin, the SSM agent (installed on
+  Ubuntu AMIs), and an instance role.
+- A domain pointing at the instance, with ports 80 and 443 open. Caddy
+  obtains and renews the certificate.
+- An SMTP account for sign-in codes ([sign-in](../../docs/sign-in.md)).
+- A Copernicus CDS key for climate downloads.
+- The AWS resources in [`terraform/`](terraform/README.md): buckets, the
+  host role's permissions, the nightly backup. Apply that first.
 
-## Release flow
+## 1. The runtime file
 
-1. Pull requests run tests and validate every deploy image.
-2. A push to `dev` runs the same validation, builds the Python, web, LBW,
-   Keycloak and Keycloak realm sync images, and pushes both the commit SHA and
-   `dev` tags to GHCR.
-3. CI copies `docker-compose.yml` and `Caddyfile` to `~/chart-deploy/aws` on
-   EC2 and removes files earlier releases left there.
-4. EC2 logs in to GHCR and runs `docker compose pull` followed by
-   `docker compose up -d --remove-orphans` using the host's single runtime file,
-   `~/chart-deploy/aws/.env.prod`.
-
-The SHA tag is used for the deployment, so a release always identifies the
-exact images it runs. The moving `dev` tag is available for inspection only.
-
-## Services
-
-Compose runs the Next web app, FastAPI, Dagster webserver and daemon,
-Postgres/PostGIS, Keycloak, the LBW scorer, and Caddy. It also runs short-lived
-containers for the database backup, database migrations, geography/model
-bootstrap, model download, Dagster migration, and Keycloak configuration.
-Those jobs are dependencies of the long-running services, so the single
-`compose up` command stops if preparation fails.
-
-Caddy is the public entrypoint. It obtains and renews HTTPS certificates when
-`PUBLIC_ORIGIN` is an HTTPS domain, stores them in a persistent volume, and
-routes `/chart-core`, `/climate`, and `/identity` to their services. Everything
-else goes to the web app. Dagster remains bound to `127.0.0.1:3000`.
-
-## One-time EC2 setup
-
-Install Docker with the Compose plugin and allow the deployment SSH user to run
-Docker. The workflow creates its deployment and backup directories under that
-user's home directory.
-
-Set `MODEL_BUCKET_PUBLIC=0` and grant the EC2 instance role read access when the
-model S3 bucket is private. The default `MODEL_BUCKET_PUBLIC=1` uses anonymous
-read access. Recommended actions are read from the public action feed in the
-`chart-actions-repository` bucket (see [docs/actions.md](../../docs/actions.md));
-set `CHART_ACTIONS_URL` in `.env.prod` only to use another feed, or empty to
-use the copy bundled with the image. Ports 80 and 443 must be open, and the public domain must point to
-the instance. Caddy uses port 80 for certificate issuance and HTTP-to-HTTPS
-redirects.
-
-Required GitHub `dev` environment secrets are:
-
-- `AWS_APP_HOST`
-- `AWS_APP_USER`
-- `AWS_APP_SSH_KEY`
-
-Create the single local runtime file:
-
-```bash
-vim infra/aws/.env.prod
-```
-
-Paste these settings with their real values. The SMTP lines deliver sign-in
-codes; without them the deploy stops, because nobody could sign in
-([sign-in and email](../../docs/sign-in.md) covers SES setup and other
-providers):
+Everything the stack needs is one file on the host,
+`~/chart-deploy/aws/.env.prod`, mode 600. It is never in an image and never
+in git.
 
 ```dotenv
 PUBLIC_ORIGIN=https://your-domain
-POSTGRES_PASSWORD=your-existing-postgres-password
-KEYCLOAK_ADMIN_PASSWORD=your-keycloak-admin-password
-CHART_BOOTSTRAP_TOKEN=your-bootstrap-token
-MODEL_CONTROL_TOKEN=your-model-control-token
+POSTGRES_PASSWORD=a-long-random-password
+KEYCLOAK_ADMIN_PASSWORD=a-long-random-password
+CHART_BOOTSTRAP_TOKEN=a-long-random-token
+MODEL_CONTROL_TOKEN=a-long-random-token
+CHART_ADMIN_INITIAL_PASSWORD=a-long-random-first-password
 CDSAPI_URL=https://cds.climate.copernicus.eu/api
 CDSAPI_KEY=your-copernicus-key
-SMTP_HOST=email-smtp.eu-north-1.amazonaws.com
-SMTP_USERNAME=your-ses-smtp-username
-SMTP_PASSWORD=your-ses-smtp-password
+SMTP_HOST=smtp.example.org
+SMTP_USERNAME=your-smtp-username
+SMTP_PASSWORD=your-smtp-password
 SMTP_FROM=no-reply@your-domain
-CHART_ADMIN_INITIAL_PASSWORD=a-long-random-first-password
+# Buckets from terraform/. Leave CHART_ACTIONS_URL empty to use the actions
+# bundled with the image.
+MODEL_BUCKET=your-model-bucket
+CHART_ACTIONS_URL=s3://your-actions-bucket/v1/actions.json
+ERA5_MIRROR_URL=s3://your-model-bucket/era5-cache
+AWS_REGION=your-region
 ```
 
 `CHART_ADMIN_INITIAL_PASSWORD` is the first password of the default `admin`
-account, changed at its first sign-in. Without it the account starts on
-`admin`, which a public server should never do.
+account, changed at first sign-in. Keep `POSTGRES_PASSWORD` URL-safe and do
+not change it once a database volume exists.
 
-Save it, then copy that same file to the sandbox:
+## 2. Start the stack
 
-```bash
-chmod 600 infra/aws/.env.prod
-ssh <user>@<host> 'mkdir -p ~/chart-deploy/aws && chmod 700 ~/chart-deploy ~/chart-deploy/aws'
-scp infra/aws/.env.prod <user>@<host>:chart-deploy/aws/.env.prod
-ssh <user>@<host> 'chmod 600 ~/chart-deploy/aws/.env.prod'
-```
-
-The local file is gitignored, and the deployment does not read any other
-environment file. Keep `POSTGRES_PASSWORD` URL-safe and preserve its existing
-value because changing it does not update an existing Postgres data volume.
-
-## Operations
-
-Inspect the deployment on EC2:
+Copy `docker-compose.yml` and `Caddyfile` from this folder next to the
+runtime file, then:
 
 ```bash
-docker ps --filter label=com.docker.compose.project=chart
-docker logs --tail 100 chart-core
+cd ~/chart-deploy/aws
+export IMAGE_PREFIX=ghcr.io/chart-scope/chart IMAGE_TAG=<release tag>
+docker compose pull
+docker compose up -d --remove-orphans
 ```
 
-The deployment workflow automatically includes full Compose status and recent
-logs when a release fails.
+The first start prepares the databases, takes a backup, runs migrations,
+syncs model files from the bucket, loads the Madhya Pradesh geography and
+model release, configures Keycloak, and starts the web app, the API and
+Caddy. `docker compose ps` shows the one-shot services as exited and the
+long-running ones as healthy. Upgrading is the same two commands with a new
+`IMAGE_TAG`; a database backup is taken before every migration.
 
-Open the private Dagster UI through an SSH tunnel:
+Compose reads the buckets with the instance role. `MODEL_BUCKET_PUBLIC=1`
+exists only for an installation that mirrors models from a public bucket.
+
+## 3. Check it
 
 ```bash
-ssh -L 3000:127.0.0.1:3000 <user>@<host>
+curl -s https://your-domain/api/build
+curl -s https://your-domain/chart-core/ready
 ```
 
-Database backups are written to `~/chart-deploy/aws/backups` before migrations
-and retained for 14 days. Application data, model files, climate outputs,
-Dagster state, and Caddy certificates use named Docker volumes.
+Then sign in at `https://your-domain` as `admin` with the initial password.
+
+## Operating it
+
+- Logs: `docker logs --tail 100 chart-core` (or any service name).
+- Backups: taken into `~/chart-deploy/aws/backups` before each migration
+  and copied nightly to the backups bucket by the SSM association from
+  `terraform/`; 35 days are kept there.
+- Shell access: AWS Systems Manager Session Manager, which needs no open
+  SSH port.
+- Dagster's UI listens on the host only, `127.0.0.1:3000`; reach it with an
+  SSM or SSH port-forward.
+- Named Docker volumes hold application data, model files, climate outputs
+  and certificates; the host otherwise keeps only the three files above.
+
+## Where things live
+
+| Path on the host                        | What                                         |
+| --------------------------------------- | -------------------------------------------- |
+| `~/chart-deploy/aws/docker-compose.yml` | The stack                                    |
+| `~/chart-deploy/aws/Caddyfile`          | Routes and TLS                               |
+| `~/chart-deploy/aws/.env.prod`          | Your settings and secrets                    |
+| `~/chart-deploy/aws/backups/`           | Database dumps before migrations             |
+| Volume `chart-lbw-model` (`/models`)    | Model files and media synced from the bucket |
+| Volume `chart-postgres-data`            | The database                                 |
