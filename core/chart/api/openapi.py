@@ -105,7 +105,7 @@ OPERATION_DOCUMENTATION: dict[
             "Requires risk write at the place, resolves the three-month input window, "
             "and creates or reuses an idempotent prediction request in Postgres. A 200 "
             "response contains an already completed result; a 202 response identifies "
-            "queued work that Dagster will execute."
+            "queued work that the worker will execute."
         ),
         success_responses={
             "200": "A completed or previously completed prediction with source traceability.",

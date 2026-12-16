@@ -46,7 +46,7 @@ YEARS_PER_ROUND = max(1, int(os.getenv("ERA5_DOWNLOAD_WORKERS", "2")))
 #: The R models read up to three months before the scored month, so the
 #: first months of the history cannot be scored from it.
 SCORING_LEAD_MONTHS = 3
-#: A month whose scoring continues on the Dagster queue, not a failure.
+#: A month whose scoring continues on the worker's queue, not a failure.
 QUEUED = "queued"
 
 
@@ -244,7 +244,7 @@ def score_observed(
                 report.scored += 1
             else:
                 # Another request for this month is in flight, or the inline
-                # attempt was handed to Dagster; either way it completes there.
+                # attempt was handed to the worker; either way it completes there.
                 report.unscored[key] = QUEUED
     log(f"{country_code}: {report.scored} stored, {len(report.unscored)} not scored")
 

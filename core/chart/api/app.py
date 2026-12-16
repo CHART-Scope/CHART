@@ -53,7 +53,7 @@ and public solutions.
 
 Protected routes use a Keycloak bearer token and enforce both role and geography
 scope. Prediction submission is durable: HTTP 200 means a completed request was
-available, while HTTP 202 means Dagster has queued background work. Swagger is
+available, while HTTP 202 means background work has been queued for the worker. Swagger is
 available at `/docs` and ReDoc at `/redoc`.
 """
 

@@ -105,7 +105,7 @@ function fakeClimate(api: KenyaApi) {
 
   return {
     posts,
-    /** Move the newest job on, as the Dagster worker would. */
+    /** Move the newest job on, as the worker would. */
     step(next: Partial<Job>) {
       Object.assign(jobs[0], next, { updated_at: stamp() });
       if (next.status === "completed") {

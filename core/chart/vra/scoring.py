@@ -1,6 +1,6 @@
 """CEEW's VRA method ("ceew-v1") as plain functions over numbers.
 
-No FastAPI, Dagster or database imports: the service gathers the latest value
+No FastAPI, worker or database imports: the service gathers the latest value
 per indicator and area, calls :func:`score`, and stores what comes back.
 
 Recipe, as in CEEW's VRA workbook (also in core/chart/vra/README.md):

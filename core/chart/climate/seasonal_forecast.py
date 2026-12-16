@@ -16,7 +16,7 @@ give the range. Each place's next six months are then scored with the same
 models as its observed months: Kenya's calibrated national curves (counties
 and constituencies), India's live models (districts with their division's).
 Results are saved per issue under ``MODEL_CACHE_DIR/forecasts`` and served
-read-only; a daily Dagster check rebuilds when a new issue appears.
+read-only; the worker's daily check rebuilds when a new issue appears.
 
     python -m chart.climate.seasonal_forecast build --country KE
 """
