@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 import { installFakeApi, json, mapFor } from "./support/fakeApi";
-import { actionList } from "./support/actions";
+import { actionList, FEED_FILES } from "./support/actions";
 
 const actionsUrl =
   "/dashboard/geo-in-mp/actions?outcome=lbw&admin_unit=geo-in-mp-bhopal";
@@ -393,14 +393,15 @@ test("each action names the place's areas at elevated risk, highest first", asyn
   });
   await page.goto(actionsUrl);
 
-  // List (09a): dots by risk band, two names, the rest counted; 3% and the
+  // List (09a): no district dots, two names, the rest counted; 3% and the
   // division without a result are left out.
   const first = cards(page).first();
   await expect(first).toContainText("Rewa, Bhopal +2 more divisions at elevated risk");
-  const dots = first.locator("[title]");
-  await expect(dots).toHaveCount(4);
-  await expect(dots.first()).toHaveAttribute("title", "Rewa: 18.0%");
-  await expect(dots.first()).toHaveCSS("background-color", "rgb(163, 21, 79)");
+  await expect(first.locator("[title]")).toHaveCount(0);
+  await expect(first.locator('[class*="title"]').first()).toHaveCSS(
+    "font-size",
+    "14px",
+  );
   // The breadcrumb's place leads back to its dashboard, as in the design.
   await expect(
     page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", {
@@ -421,6 +422,11 @@ test("each action names the place's areas at elevated risk, highest first", asyn
     .getByRole("list", { name: "Actions on the planning cycle" })
     .getByRole("button")
     .first();
+  await expect(gantt.locator("[title]")).toHaveCount(0);
+  await expect(gantt.locator('[class*="title"]').first()).toHaveCSS(
+    "font-size",
+    "14px",
+  );
   await expect(gantt).toContainText("Priority divisions");
   await expect(gantt).toContainText("Rewa, Bhopal +2 more");
   await page.screenshot({
@@ -460,4 +466,119 @@ test("list cards show an emoji for the action type and the list keeps to 80% of 
   // A phone uses the full width.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(widthRatio).toBeCloseTo(1, 2);
+});
+
+/** Answers the feed's picture and PDF URLs with a 1×1 PNG and a tiny PDF. */
+async function serveFeedFiles(page: Page) {
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const pdf = Buffer.from(
+    "%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
+  );
+  // The browser asks the API for the feed's files; the feed's own URLs are
+  // never requested, since the bucket behind them is private.
+  await page.route(`${FEED_FILES}/**`, (route: Route) => route.abort("failed"));
+  await page.route("**/api/chart/actions/files/**", (route: Route) =>
+    route.fulfill(
+      route.request().url().endsWith(".pdf")
+        ? { body: pdf, contentType: "application/pdf" }
+        : { body: png, contentType: "image/png" },
+    ),
+  );
+}
+
+test("reference attachments open in a viewer, and a PDF downloads from there", async ({
+  page,
+}) => {
+  await installFakeApi(page);
+  await serveFeedFiles(page);
+  await page.goto(`${actionsUrl}&action=recCounsel`);
+
+  const evidence = panel(page).getByRole("region", { name: "Evidence" });
+  await expect(evidence.getByText("Reference attachments")).toBeVisible();
+  const tiles = evidence.getByRole("button", { name: /^Open / });
+  await expect(tiles).toHaveCount(2);
+  // A tile only opens: nothing downloads from the panel itself.
+  await expect(evidence.getByRole("link", { name: /Download/ })).toHaveCount(0);
+  await expect(tiles.nth(1).getByText("PDF", { exact: true })).toBeVisible();
+
+  await evidence.getByRole("button", { name: "Open Cool ward.png" }).click();
+  const viewer = page.getByRole("dialog", { name: "Cool ward.png" });
+  await expect(viewer.getByRole("img", { name: "Cool ward.png" })).toHaveAttribute(
+    "src",
+    "/api/chart/actions/files/images/attWard.png",
+  );
+  await expect(viewer.getByText("1 of 2")).toBeVisible();
+  await expect(viewer.getByRole("link", { name: "Download PDF" })).toHaveCount(0);
+
+  await viewer.getByRole("button", { name: "Next" }).click();
+  const pdf = page.getByRole("dialog", { name: "Heat guide.pdf" });
+  await expect(pdf.locator("iframe")).toHaveAttribute(
+    "src",
+    "/api/chart/actions/files/documents/attGuide.pdf",
+  );
+  const download = pdf.getByRole("link", { name: "Download PDF" });
+  await expect(download).toHaveAttribute(
+    "href",
+    "/api/chart/actions/documents/attGuide.pdf",
+  );
+  // The viewer sits above the action panel, so nothing covers its button.
+  await download.click({ trial: true });
+
+  // Escape closes the viewer only; the action stays open.
+  await page.keyboard.press("Escape");
+  await expect(pdf).toHaveCount(0);
+  await expect(
+    page.getByRole("dialog", {
+      name: "Provide pregnancy-specific heat health counselling to pregnant women",
+    }),
+  ).toBeVisible();
+  await page.screenshot({ path: "../outputs/e2e/web/action-attachments.png" });
+});
+
+test("an action without pictures or PDFs shows no attachments section", async ({
+  page,
+}) => {
+  await installFakeApi(page);
+  await page.goto(`${actionsUrl}&action=recEquipment`);
+  await expect(panel(page)).toContainText("Ensure basic equipment");
+  await expect(panel(page).getByRole("region", { name: "Evidence" })).toHaveCount(0);
+  await expect(panel(page).getByRole("button", { name: "Evidence" })).toHaveCount(0);
+  await expect(panel(page).getByText("Reference attachments")).toHaveCount(0);
+});
+
+test("the dashboard's actions scroll inside their box, keeping See all in view", async ({
+  page,
+}) => {
+  await installFakeApi(page);
+  // Many actions in every season, more than the box shows at once.
+  const many = Array.from({ length: 24 }, (_, index) => ({
+    ...actionList.items[0],
+    id: `recMany${index}`,
+    title: `Action ${index + 1}`,
+    seasons: ["before", "during", "after"],
+  }));
+  await page.route("**/api/chart/actions*", (route: Route) =>
+    json(route, { ...actionList, items: many }),
+  );
+  await page.goto("/dashboard/geo-in-mp?admin_unit=geo-in-mp-bhopal&outcome=lbw");
+
+  const box = page.getByRole("region", { name: "Recommended actions" });
+  const seasons = box.getByRole("group", { name: "Actions by season" });
+  await expect(seasons.getByRole("button", { name: "Open Action 24" })).toHaveCount(3);
+  await expect(seasons).toHaveCSS("overflow-y", "auto");
+  await expect(seasons).toHaveCSS("max-height", "620px");
+  const scroll = await seasons.evaluate((element) => ({
+    client: element.clientHeight,
+    content: element.scrollHeight,
+  }));
+  expect(scroll.client).toBeLessThanOrEqual(620);
+  expect(scroll.content).toBeGreaterThan(scroll.client);
+  // See all sits right below the scrolling list, not after every card.
+  const seeAll = box.getByRole("link", { name: "See all recommended actions" });
+  const listBox = (await seasons.boundingBox())!;
+  const linkBox = (await seeAll.boundingBox())!;
+  expect(linkBox.y - (listBox.y + listBox.height)).toBeLessThan(40);
 });

@@ -1,56 +1,48 @@
-"""The VRA scoring method ("vra-v1") as plain functions over numbers.
+"""CEEW's VRA method ("ceew-v1") as plain functions over numbers.
 
 No FastAPI, Dagster or database imports: the service gathers the latest value
 per indicator and area, calls :func:`score`, and stores what comes back.
 
-Recipe (also in core/chart/vra/README.md):
+Recipe, as in CEEW's VRA workbook (also in core/chart/vra/README.md):
 
-1. For each indicator with at least ``MIN_AREAS`` areas present, take the 5th
-   and 95th percentiles across the areas (linear interpolation), clip, and
-   scale to 0-1; flip when more of it means less risk. No spread excludes it.
-2. A component is the equal-weight mean of the indicator scores an area has,
-   provided it has at least two thirds of the component's scoreable indicators
-   (and at least one); otherwise it is missing, never zero.
-3. Every normalised score points towards risk, so the adaptive-capacity mean
-   is the lack of capacity (LAC); the component is reported as capacity,
-   AC = 1 - LAC. Vulnerability is the mean of sensitivity and LAC, over
-   whichever of the two exist.
-4. Risk is the geometric mean of hazard, exposure and vulnerability, each
-   floored at 0.01 so one zero does not erase the others; missing if any of
-   the three is missing.
-5. Classes are the quartiles of the scored areas' risk; rank 1 is the highest.
-   Drivers are up to three indicators scoring at least 0.8, largest
-   contribution first.
+1. Each indicator is min-max scaled across the areas that have it:
+   (x - min) / (max - min), or (max - x) / (max - min) where it runs against
+   its component. A constant indicator scores 1. Blanks stay blank.
+   Hazard, exposure and sensitivity scores point towards risk; adaptive
+   capacity scores point towards capacity.
+2. A component is the weighted sum of the indicator scores an area has
+   (weights default to 1), min-max scaled again across the areas. An area with
+   none of a component's indicators has no score for it.
+3. Vulnerability V = (S + a) / (AC + b) with a = 0.001, b = 0.01.
+4. Risk = (H + a) x (E + a) x V, then min-max scaled to 0-1.
+5. Areas are ranked by risk (1 = highest) and split into five quantile
+   classes, very high to very low. Each component is classed the same way.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import math
 from dataclasses import dataclass, field
 
-METHOD_VERSION = "vra-v1"
+METHOD_VERSION = "ceew-v1"
 COMPONENTS = ("hazard", "exposure", "sensitivity", "adaptive_capacity")
-CLASSES = ("low", "moderate", "high", "very_high")
-LOWER_PERCENTILE = 5.0
-UPPER_PERCENTILE = 95.0
-MIN_AREAS = 3
-COVERAGE_THRESHOLD = 2 / 3
-RISK_FLOOR = 0.01
+#: Highest first: class 0 holds the top fifth of areas.
+CLASSES = ("very_high", "high", "moderate", "low", "very_low")
+OFFSET_A = 0.001
+OFFSET_B = 0.01
 DRIVER_THRESHOLD = 0.8
 MAX_DRIVERS = 3
 
 PARAMS = {
-    "weights": "equal",
-    "lower_percentile": LOWER_PERCENTILE,
-    "upper_percentile": UPPER_PERCENTILE,
-    "percentile_method": "linear",
-    "min_areas": MIN_AREAS,
-    "coverage_threshold": COVERAGE_THRESHOLD,
-    "risk_floor": RISK_FLOOR,
+    "normalisation": "min-max across areas; constant -> 1",
+    "component": "weighted sum of indicator scores, min-max scaled",
+    "vulnerability": "(S + a) / (AC + b)",
+    "risk": "(H + a) * (E + a) * V, min-max scaled",
+    "offset_a": OFFSET_A,
+    "offset_b": OFFSET_B,
+    "classing": "five quantile classes by rank",
     "driver_threshold": DRIVER_THRESHOLD,
-    "classing": "quartiles",
 }
 
 
@@ -59,6 +51,15 @@ class Indicator:
     code: str
     component: str
     direction_to_risk: int
+    weight: float = 1.0
+
+    @property
+    def flipped(self) -> bool:
+        """Whether the score runs against the raw value. Capacity indicators
+        score towards capacity, so they flip when more of them is more risk."""
+        if self.component == "adaptive_capacity":
+            return self.direction_to_risk > 0
+        return self.direction_to_risk < 0
 
 
 @dataclass
@@ -86,44 +87,30 @@ class AreaScore:
 @dataclass
 class Assessment:
     bounds: dict[str, dict]
-    class_breaks: list[float]
     areas: dict[int, AreaScore]
     scored_indicators: list[str]
+    #: The unscaled vulnerability ratio and risk index per area, as in the
+    #: workbook's "Vulnerability" and "Risk" columns.
+    raw: dict[int, dict[str, float | None]] = field(default_factory=dict)
 
 
-def percentile(values: list[float], p: float) -> float:
-    """Linear-interpolation percentile (numpy's default, Hyndman-Fan type 7)."""
+def min_max(values: dict[int, float]) -> dict[int, float]:
+    """Scale to 0-1 across the given areas; a constant series scores 1."""
 
-    ordered = sorted(values)
-    position = (len(ordered) - 1) * p / 100
-    low = math.floor(position)
-    high = min(low + 1, len(ordered) - 1)
-    return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
-
-
-def _bounds(values: list[float]) -> dict:
     if not values:
-        return {"lo": None, "hi": None, "n": 0, "excluded_reason": "no_data"}
-    if len(values) < MIN_AREAS:
-        return {
-            "lo": None,
-            "hi": None,
-            "n": len(values),
-            "excluded_reason": "too_few_areas",
-        }
-    lo = percentile(values, LOWER_PERCENTILE)
-    hi = percentile(values, UPPER_PERCENTILE)
-    reason = "no_spread" if hi == lo else None
-    return {"lo": lo, "hi": hi, "n": len(values), "excluded_reason": reason}
+        return {}
+    lo, hi = min(values.values()), max(values.values())
+    if hi == lo:
+        return {area: 1.0 for area in values}
+    return {area: (v - lo) / (hi - lo) for area, v in values.items()}
 
 
-def normalise(value: float, lo: float, hi: float, direction: int) -> float:
-    scaled = (min(max(value, lo), hi) - lo) / (hi - lo)
-    return 1 - scaled if direction < 0 else scaled
+def quantile_classes(values: dict[int, float]) -> dict[int, str]:
+    """Five equal-count classes by rank, highest value first."""
 
-
-def _mean(values: list[float]) -> float | None:
-    return sum(values) / len(values) if values else None
+    ordered = sorted(values, key=lambda a: (-values[a], a))
+    n = len(ordered)
+    return {area: CLASSES[i * len(CLASSES) // n] for i, area in enumerate(ordered)}
 
 
 def score(
@@ -133,106 +120,119 @@ def score(
 ) -> Assessment:
     """Score ``areas`` on ``indicators`` given ``values[code][area]``."""
 
-    bounds = {
-        ind.code: _bounds(
-            [v for a, v in values.get(ind.code, {}).items() if a in areas]
+    bounds: dict[str, dict] = {}
+    scores: dict[str, dict[int, float]] = {}
+    for ind in indicators:
+        present = {a: v for a, v in values.get(ind.code, {}).items() if a in areas}
+        if not present:
+            bounds[ind.code] = {
+                "lo": None,
+                "hi": None,
+                "n": 0,
+                "excluded_reason": "no_data",
+            }
+            continue
+        scaled = min_max(present)
+        if ind.flipped and len(set(present.values())) > 1:
+            scaled = {a: 1 - s for a, s in scaled.items()}
+        scores[ind.code] = scaled
+        bounds[ind.code] = {
+            "lo": min(present.values()),
+            "hi": max(present.values()),
+            "n": len(present),
+            "excluded_reason": None,
+        }
+    scored = [ind for ind in indicators if ind.code in scores]
+
+    details: dict[int, dict[str, IndicatorScore]] = {}
+    sums: dict[str, dict[int, float]] = {c: {} for c in COMPONENTS}
+    coverage: dict[int, dict[str, float]] = {}
+    for area in areas:
+        detail: dict[str, IndicatorScore] = {}
+        for ind in indicators:
+            item = IndicatorScore(raw=values.get(ind.code, {}).get(area))
+            if ind.code not in scores:
+                item.excluded_reason = "no_data"
+            elif area not in scores[ind.code]:
+                item.excluded_reason = "missing"
+            else:
+                item.normalised = scores[ind.code][area]
+                item.weight = ind.weight
+                item.contribution = ind.weight * item.normalised
+            detail[ind.code] = item
+        details[area] = detail
+        coverage[area] = {}
+        for component in COMPONENTS:
+            members = [ind for ind in scored if ind.component == component]
+            have = [ind for ind in members if detail[ind.code].normalised is not None]
+            coverage[area][component] = len(have) / len(members) if members else 0.0
+            if have:
+                sums[component][area] = sum(
+                    detail[ind.code].contribution or 0.0 for ind in have
+                )
+    components = {c: min_max(sums[c]) for c in COMPONENTS}
+
+    raw: dict[int, dict[str, float | None]] = {}
+    for area in areas:
+        h, e, s, ac = (components[c].get(area) for c in COMPONENTS)
+        v = None if s is None or ac is None else (s + OFFSET_A) / (ac + OFFSET_B)
+        r = (
+            None
+            if h is None or e is None or v is None
+            else (h + OFFSET_A) * (e + OFFSET_A) * v
         )
-        for ind in indicators
-    }
-    scoreable = [
-        ind for ind in indicators if bounds[ind.code]["excluded_reason"] is None
-    ]
-    per_component = {
-        c: [ind for ind in scoreable if ind.component == c] for c in COMPONENTS
+        raw[area] = {"vulnerability": v, "risk": r}
+    v_norm = min_max(
+        {
+            a: x["vulnerability"]
+            for a, x in raw.items()
+            if x["vulnerability"] is not None
+        }
+    )
+    r_norm = min_max({a: x["risk"] for a, x in raw.items() if x["risk"] is not None})
+    classes = quantile_classes(r_norm)
+    ranks = {
+        a: i
+        for i, a in enumerate(sorted(r_norm, key=lambda a: (-r_norm[a], a)), start=1)
     }
 
     results: dict[int, AreaScore] = {}
     for area in areas:
-        detail: dict[str, IndicatorScore] = {}
-        for ind in indicators:
-            raw = values.get(ind.code, {}).get(area)
-            reason = bounds[ind.code]["excluded_reason"] or (
-                "missing" if raw is None else None
-            )
-            detail[ind.code] = IndicatorScore(raw=raw, excluded_reason=reason)
-            if reason is None and raw is not None:
-                b = bounds[ind.code]
-                detail[ind.code].normalised = normalise(
-                    raw, b["lo"], b["hi"], ind.direction_to_risk
-                )
+        detail = details[area]
 
-        components: dict[str, float | None] = {}
-        coverage: dict[str, float] = {}
-        for component, members in per_component.items():
-            present = [
-                ind for ind in members if detail[ind.code].normalised is not None
-            ]
-            share = len(present) / len(members) if members else 0.0
-            coverage[component] = share
-            if not present or share < COVERAGE_THRESHOLD:
-                components[component] = None
-                continue
-            weight = 1 / len(present)
-            for ind in present:
-                item = detail[ind.code]
-                item.weight = weight
-                item.contribution = weight * (item.normalised or 0.0)
-            components[component] = sum(
-                detail[ind.code].contribution or 0.0 for ind in present
-            )
-        # Normalised scores all point towards risk, so the adaptive-capacity
-        # mean above is the *lack* of capacity. Report capacity itself (higher
-        # is better) so that LAC = 1 - AC is the risk-facing term.
-        lack = components["adaptive_capacity"]
-        components["adaptive_capacity"] = None if lack is None else 1 - lack
-        vulnerability = _mean(
-            [v for v in (components["sensitivity"], lack) if v is not None]
-        )
-        hazard, exposure = components["hazard"], components["exposure"]
-        risk = (
-            None
-            if hazard is None or exposure is None or vulnerability is None
-            else (
-                max(hazard, RISK_FLOOR)
-                * max(exposure, RISK_FLOOR)
-                * max(vulnerability, RISK_FLOOR)
-            )
-            ** (1 / 3)
-        )
+        def towards_risk(code: str, ind: Indicator) -> float:
+            n = detail[code].normalised or 0.0
+            return 1 - n if ind.component == "adaptive_capacity" else n
+
         drivers = sorted(
             (
-                code
-                for code, item in detail.items()
-                if item.contribution is not None
-                and (item.normalised or 0.0) >= DRIVER_THRESHOLD
+                ind.code
+                for ind in scored
+                if detail[ind.code].normalised is not None
+                and towards_risk(ind.code, ind) >= DRIVER_THRESHOLD
             ),
-            key=lambda code: (-(detail[code].contribution or 0.0), code),
+            key=lambda code: (
+                -towards_risk(code, next(i for i in scored if i.code == code)),
+                code,
+            ),
         )[:MAX_DRIVERS]
         results[area] = AreaScore(
-            components=components,
-            vulnerability=vulnerability,
-            risk=risk,
-            coverage=coverage,
+            components={c: components[c].get(area) for c in COMPONENTS},
+            vulnerability=v_norm.get(area),
+            risk=r_norm.get(area),
+            coverage=coverage[area],
             indicators=detail,
             drivers=drivers,
-            missing_reason=None if risk is not None else "insufficient_data",
+            risk_class=classes.get(area),
+            rank=ranks.get(area),
+            missing_reason=None if area in r_norm else "insufficient_data",
         )
-
-    scored = [a for a in areas if results[a].risk is not None]
-    risks = [results[a].risk or 0.0 for a in scored]
-    breaks = [percentile(risks, p) for p in (25, 50, 75)] if risks else []
-    for position, area in enumerate(
-        sorted(scored, key=lambda a: (-(results[a].risk or 0.0), a)), start=1
-    ):
-        result = results[area]
-        result.rank = position
-        result.risk_class = CLASSES[sum((result.risk or 0.0) > b for b in breaks)]
 
     return Assessment(
         bounds=bounds,
-        class_breaks=breaks,
         areas=results,
-        scored_indicators=[ind.code for ind in scoreable],
+        scored_indicators=[ind.code for ind in scored],
+        raw=raw,
     )
 
 

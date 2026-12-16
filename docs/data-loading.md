@@ -10,19 +10,22 @@ load, check and rebuild it. Sizes are measured on the AWS sandbox unless marked
 ## Where data is kept
 
 Three tiers, each holding what it is best at. An installation needs only the
-first and the last; the public mirror is optional and needs no account.
+first and the last; the mirror is optional.
 
 | Tier | Holds | Where | Configure |
 | --- | --- | --- | --- |
 | Downloads | Copernicus grids exactly as received (ERA5, ERA5-Land, C3S), each beside a request sidecar | Local disk (`ERA5_CACHE_DIR`, default `pipelines/era5_heat/.cache`) | nothing; works offline once filled |
-| Public mirror | The same grids, shared so other installations skip the Copernicus queue | `https://chart-predictive-models.s3.eu-north-1.amazonaws.com/era5-cache` (public read) | `ERA5_MIRROR_URL`; empty turns it off |
+| Mirror | The same grids, shared so every part of a deployment skips the Copernicus queue | The deployment's private model bucket, `s3://chart-predictive-models/era5-cache`, read with the instance role | `ERA5_MIRROR_URL`; unset means no mirror |
 | Serving | What the app reads: daily and monthly climate per place, predictions, indicator values, results | PostgreSQL / PostGIS | `DATABASE_URL` |
 
 The downloader looks for a grid in the local folder, then the mirror, then
 asks Copernicus. A grid fetched from the mirror is validated and cached
-locally like a fresh download, so its provenance does not change. Nobody needs
-CHART's credentials: reading the mirror is anonymous, and an installation that
-keeps its own copy elsewhere points `ERA5_CACHE_DIR` or `ERA5_MIRROR_URL` at it.
+locally like a fresh download, so its provenance does not change. An
+`s3://` mirror is read with whatever AWS credentials the process has (the
+server's instance role; a signed-in CLI profile on a laptop); an `https://`
+mirror is read anonymously, for an installation that chooses to publish one.
+An installation that keeps its own copy elsewhere points `ERA5_CACHE_DIR` or
+`ERA5_MIRROR_URL` at it.
 
 ERA5, ERA5-Land and C3S are Copernicus data under the Copernicus licence,
 which permits redistribution with attribution: "Contains modified Copernicus
@@ -37,7 +40,7 @@ Climate Change Service information".
 | C3S multi-system seasonal forecast (Tmax anomalies, nine centres) | Explore next six months | recurring, monthly (Dagster `seasonal_forecast_sensor` checks daily) | 0.5 MB per issue | downloads; scored result as JSON under `MODEL_CACHE_DIR/forecasts` | `python -m chart.climate.seasonal_forecast build --country KE` | rerun `build`: 2 min (India), about 12 min (Kenya) |
 | ISIMIP3b Tmax projections (SSP1-2.6, 3-7.0, 5-8.5) | Explore projections | one-off per release | held | outlook files | model release process ([model integration](model-integration.md)) | from the release files |
 | WorldPop 2025, 1 km | population layer, exposure | one-off per release | done | `core/chart/population/worldpop_2025.json` | `core/scripts/worldpop_population.py` | rerun the script |
-| NFHS-5, Census 2011, NITI MPI (MP districts and divisions) | 25 VRA indicators | one-off per survey round | under 1 MB | VRA indicator values | VRA upload with `?level=district` ([VRA module](https://github.com/CHART-Scope/CHART/blob/dev/core/chart/vra/README.md)) | re-upload the committed CSV |
+| CEEW VRA workbook (MP districts; shared by CEEW, credit CEEW) | Every indicator CEEW marks "In composite" (hazard, exposure, sensitivity, adaptive capacity) | when CEEW sends a new workbook | under 1 MB | VRA indicator values and a district-level run | `make vra-load WORKBOOK=<xlsx>` reads the workbook, loads the values and runs the assessment; `pipelines/vra/data/mp-ceew/build.py --expected` refreshes the committed upload and CEEW's composite for the E2E check | commit the new workbook, `make vra-load` on each environment |
 
 Planned, in the order they are likely to be pulled:
 
@@ -61,7 +64,7 @@ small.
 | Server disk | 96 GB, 33% used (65 GB free) |
 | Database | 2.9 GB, of which daily climate 2.0 GB (6.7 M rows, about 290 bytes a row with indexes) and monthly climate 0.46 GB |
 | Local download folder | 0.5 MB (seasonal forecasts only); every ERA5 and ERA5-Land grid is in the mirror |
-| Public mirror | 1,205 files, 6.56 GB |
+| Mirror (private bucket) | 1,205 files, 6.56 GB |
 | Docker images | 10 in use, 6.7 GB |
 
 Before a pull larger than a few gigabytes, measure one year, multiply it out

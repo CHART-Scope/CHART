@@ -17,8 +17,17 @@ const base = {
   trigger_sources: [] as string[],
   references: [] as { citation: string; url: string | null }[],
   case_studies: [] as { citation: string; url: string | null }[],
+  trigger_alert_level: null as string | null,
+  trigger_threshold: null as number | null,
+  trigger_threshold_unit: null as string | null,
+  trigger_lead_days: null as number | null,
+  thumbnail: null as { url: string; filename: string } | null,
   images: [] as { url: string; filename: string }[],
+  documents: [] as { url: string; filename: string; preview_url: string | null }[],
 };
+
+/** Where the feed's copies live; tests answer these URLs themselves. */
+export const FEED_FILES = "https://chart-actions.example/v1";
 
 export const actionItems = [
   {
@@ -40,6 +49,14 @@ export const actionItems = [
       { citation: "A citation without a link", url: null },
     ],
     case_studies: [{ citation: "Kilifi co-design", url: "https://example.org/kilifi" }],
+    images: [{ url: `${FEED_FILES}/images/attWard.png`, filename: "Cool ward.png" }],
+    documents: [
+      {
+        url: `${FEED_FILES}/documents/attGuide.pdf`,
+        filename: "Heat guide.pdf",
+        preview_url: `${FEED_FILES}/documents/attGuide-preview.png`,
+      },
+    ],
   },
   {
     ...base,

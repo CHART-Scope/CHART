@@ -16,6 +16,7 @@ class SetupCounts(BaseModel):
 class SetupStatus(BaseModel):
     completed: bool
     requiresOnboarding: bool
+    actionSubmissionsEnabled: bool = False
     phase: str = "uninitialized"
     countryCode: str | None = None
     countryName: str | None = None

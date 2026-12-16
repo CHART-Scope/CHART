@@ -7,7 +7,8 @@ HTTP contracts CHART uses:
   and the classifier's ``/rank``;
 - the Airtable records API (``/v0/<base>/<table>``, two rows per page) over
   ``--airtable`` fixture records, and their image attachments;
-- the public action feed (``/v1/actions.json``), read from ``--feed``.
+- the public action feed (``/v1/actions.json``), read from ``--feed``, and
+  the PDFs published beside it (``/v1/documents/<name>``).
 
 It records each request it receives (whether it carried an Authorization
 header, never the header itself) and can be told to fail through ``/control``.
@@ -29,7 +30,8 @@ from pathlib import Path
 MODELS = ["stub-fail", "stub-small"]
 # feed: "ok" serves --feed, "down" answers 503, "invalid" adds a field the
 # feed schema forbids. airtable_empty: every table has no rows.
-STATE = {"rank_fail": False, "feed": "ok", "airtable_empty": False}
+# airtable_fail: answer that many Airtable reads with 500 before serving rows.
+STATE = {"rank_fail": False, "feed": "ok", "airtable_empty": False, "airtable_fail": 0}
 LOCK = threading.Lock()
 AIRTABLE_TOKEN = "e2e-airtable-token"
 PAGE_SIZE = 2
@@ -40,6 +42,8 @@ PNG = base64.b64decode(
 
 
 def make_handler(log: Path, airtable: Path | None, feed: Path | None):
+    submissions: list[dict] = []
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):
             pass
@@ -73,6 +77,16 @@ def make_handler(log: Path, airtable: Path | None, feed: Path | None):
             url = urllib.parse.urlsplit(self.path)
             if url.path == "/v1/actions.json" and feed is not None:
                 return self._feed()
+            if (
+                url.path.startswith("/v1/documents/")
+                or url.path.startswith("/v1/images/")
+            ) and feed is not None:
+                _, folder, name = url.path.rsplit("/", 2)
+                published = feed.parent / folder / name
+                if published.is_file():
+                    media = "application/pdf" if name.endswith(".pdf") else "image/png"
+                    return self._send(200, published.read_bytes(), media)
+                return self._reply(404, {"error": "not found"})
             if url.path.startswith("/v0/") and airtable is not None:
                 return self._airtable(url)
             if url.path.startswith("/attachments/"):
@@ -91,6 +105,9 @@ def make_handler(log: Path, airtable: Path | None, feed: Path | None):
             if self.headers.get("Authorization") != f"Bearer {AIRTABLE_TOKEN}":
                 return self._reply(401, {"error": {"type": "AUTHENTICATION_REQUIRED"}})
             table = urllib.parse.unquote(url.path.split("/")[3])
+            if STATE["airtable_fail"]:
+                STATE["airtable_fail"] -= 1
+                return self._reply(500, {"error": {"type": "SERVER_ERROR"}})
             host, port = self.server.server_address[:2]
             fixture = json.loads(
                 airtable.read_text().replace("{stub}", f"http://{host}:{port}")
@@ -98,6 +115,8 @@ def make_handler(log: Path, airtable: Path | None, feed: Path | None):
             rows = [] if STATE["airtable_empty"] else fixture.get(table)
             if rows is None:
                 return self._reply(404, {"error": {"type": "TABLE_NOT_FOUND"}})
+            if table == "Generic actions" and not STATE["airtable_empty"]:
+                rows.extend(submissions)
             start = int(urllib.parse.parse_qs(url.query).get("offset", ["0"])[0])
             page = {"records": rows[start : start + PAGE_SIZE]}
             if start + PAGE_SIZE < len(rows):
@@ -107,6 +126,17 @@ def make_handler(log: Path, airtable: Path | None, feed: Path | None):
         def do_POST(self):
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length) or b"{}")
+            if self.path == "/v0/appE2Etest0000001/Generic%20actions":
+                self._record(None)
+                if self.headers.get("Authorization") != f"Bearer {AIRTABLE_TOKEN}":
+                    return self._reply(401, {})
+                with LOCK:
+                    record = {
+                        "id": f"recSubmitted{len(submissions)}",
+                        "fields": body["fields"],
+                    }
+                    submissions.append(record)
+                return self._reply(200, record)
             self._record(body)
             if self.path == "/control":
                 STATE.update(body)

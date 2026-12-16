@@ -26,6 +26,7 @@ from chart.climate.schemas import ErrorResponse, HealthResponse
 from chart.erf_registry.routes import router as erf_registry_router
 from chart.setup.bootstrap_routes import router as bootstrap_router
 from chart.geographies.routes import router as geographies_router
+from chart.api.map_geometry import MapGeometryMiddleware
 from chart.api.read_cache import ReadCacheMiddleware
 from chart.heat_outlook.observed import start_observed_cache_warmer
 from chart.heat_outlook.routes import router as heat_outlook_router
@@ -35,13 +36,13 @@ from chart.model_registry.routes import (
 )
 from chart.learning.routes import router as learning_router
 from chart.heat_seasons.routes import router as heat_seasons_router
+from chart.access.routes import router as access_router
 from chart.model_settings.routes import router as model_settings_router
 from chart.risk.routes import router as risk_router
 from chart.recommendations.routes import router as recommendations_router
 from chart.saved_plans.routes import router as saved_plans_router
 from chart.setup.routes import router as setup_router
 from chart.shared.db.session import dispose_engines, get_session_factory
-from chart.users.routes import router as users_router
 from chart.vra.routes import router as vra_router
 from chart.workspaces.routes import router as workspaces_router
 
@@ -129,15 +130,17 @@ app.include_router(geographies_router)
 app.include_router(climate_router)
 app.include_router(setup_router)
 app.include_router(actions_router)
-app.include_router(users_router)
 app.include_router(workspaces_router)
 app.include_router(risk_router)
 app.include_router(heat_outlook_router)
 # Published reads are built once per data version and revalidated by ETag.
 app.add_middleware(ReadCacheMiddleware)
+# Outermost, so the flag is set before the read cache builds a response.
+app.add_middleware(MapGeometryMiddleware)
 app.include_router(vra_router)
 app.include_router(model_settings_router)
 app.include_router(heat_seasons_router)
+app.include_router(access_router)
 app.include_router(saved_plans_router)
 app.include_router(recommendations_router)
 app.include_router(learning_router)

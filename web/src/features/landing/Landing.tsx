@@ -6,6 +6,7 @@ import { buttonClassName } from "@/components/Button";
 import { ExplainerVideo } from "@/components/ExplainerVideo";
 import { startKeycloakSignIn, takeSignedOutReason } from "@/lib/authClient";
 import { getSetupStatus } from "@/lib/setupClient";
+import { ActionProposal } from "./ActionProposal";
 import { ContactDialog, type ContactReason } from "./ContactDialog";
 import { ArrowIcon, LineIcon } from "./landingIcons";
 import styles from "./Landing.module.css";
@@ -58,14 +59,8 @@ const QUOTES: readonly { text: string; role: string; place: string }[] = [
   },
 ];
 
+// Alphabetical, left to right.
 const COALITION = [
-  {
-    name: "Amref Health Africa",
-    href: "https://amref.org/",
-    src: "/partners/amref.png",
-    width: 251,
-    height: 152,
-  },
   {
     name: "AMP Health",
     href: "https://amphealth.org/",
@@ -74,10 +69,17 @@ const COALITION = [
     height: 67,
   },
   {
-    name: "SCOPE Impact",
-    href: "https://scopeimpact.fi/",
-    src: "/partners/scope.png",
-    width: 278,
+    name: "Amref Health Africa",
+    href: "https://amref.org/",
+    src: "/partners/amref.png",
+    width: 251,
+    height: 152,
+  },
+  {
+    name: "CEEW",
+    href: "https://www.ceew.in/",
+    src: "/partners/ceew.png",
+    width: 279,
     height: 152,
   },
   {
@@ -88,10 +90,10 @@ const COALITION = [
     height: 113,
   },
   {
-    name: "CEEW",
-    href: "https://www.ceew.in/",
-    src: "/partners/ceew.png",
-    width: 279,
+    name: "SCOPE Impact",
+    href: "https://scopeimpact.fi/",
+    src: "/partners/scope.png",
+    width: 278,
     height: 152,
   },
 ] as const;
@@ -113,16 +115,13 @@ export function Landing({
   const [mode, setMode] = useState<
     "checking" | "configured" | "required" | "unavailable"
   >(setupMode === "auto" ? "checking" : setupMode);
+  const [acceptsProposals, setAcceptsProposals] = useState(false);
   const [signedOutNotice, setSignedOutNotice] = useState<string | null>(null);
   const [contact, setContact] = useState<ContactReason | null>(null);
 
   useEffect(() => {
     const reason = takeSignedOutReason();
-    if (reason === "idle") {
-      setSignedOutNotice(
-        "You were signed out after 30 minutes without activity. Sign in to continue.",
-      );
-    } else if (reason === "other_tab") {
+    if (reason === "other_tab") {
       setSignedOutNotice("You signed out of CHART in another tab.");
     }
   }, []);
@@ -132,7 +131,9 @@ export function Landing({
     let cancelled = false;
     getSetupStatus()
       .then((status) => {
-        if (!cancelled) setMode(status.requiresOnboarding ? "required" : "configured");
+        if (cancelled) return;
+        setMode(status.requiresOnboarding ? "required" : "configured");
+        setAcceptsProposals(status.actionSubmissionsEnabled === true);
       })
       .catch(() => {
         if (!cancelled) setMode("unavailable");
@@ -299,6 +300,11 @@ export function Landing({
                   >
                     Notify me <ArrowIcon size={13} />
                   </button>
+                  {acceptsProposals && tool.icon === "checklist" && (
+                    <div className={styles.proposal}>
+                      <ActionProposal />
+                    </div>
+                  )}
                 </article>
               ))}
             </div>

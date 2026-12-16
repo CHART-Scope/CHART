@@ -25,11 +25,9 @@ import {
   type PopulationMap,
   type PopulationMeasure,
 } from "@/lib/heatOutlookClient";
-import { type Action, listActions } from "@/lib/actionsClient";
 import { listGeographies } from "@/lib/planningClient";
-import { fetchVraMap } from "@/lib/vraClient";
+import { loadWithOutlines } from "@/lib/mapOutlines";
 
-import { ActionsDrawer, isHeatAction } from "./ActionsDrawer";
 import { ExploreMap } from "./ExploreMap";
 import { PlaceSearch } from "./PlaceSearch";
 import { ForecastLine, type ForecastPoint } from "./ForecastLine";
@@ -81,8 +79,6 @@ type State = {
   time: TimeView;
   /** What the map is shaded by; temperature and heatwave days are past months. */
   show: MapShow;
-  /** The vulnerability assessment as dots over whatever the map shows. */
-  vra: boolean;
   month: string | null;
   period: string | null;
   scenario: string | null;
@@ -197,7 +193,6 @@ function readState(): State {
     outcome: params.get("outcome") ?? "lbw",
     time,
     show,
-    vra: params.get("vra") === "1" || legacy === "vulnerability",
     month: params.get("month"),
     period: params.get("period"),
     scenario: params.get("scenario"),
@@ -219,7 +214,6 @@ function writeState(state: State) {
   params.set("outcome", state.outcome);
   params.set("view", state.time);
   if (state.show !== "heat") params.set("map", state.show);
-  if (state.vra) params.set("vra", "1");
   if (state.month) params.set("month", state.month);
   if (state.period) params.set("period", state.period);
   if (state.scenario) params.set("scenario", state.scenario);
@@ -255,18 +249,24 @@ const outlookRead = (
   );
 const climateRead = (geo: string, layer: ClimateLayer, month?: string | null) =>
   cached(`climate|${geo}|${layer}|${month ?? ""}`, () =>
-    fetchClimateLayer(geo, null, layer, month),
+    loadWithOutlines(geo, (geometry) =>
+      fetchClimateLayer(geo, null, layer, month, geometry),
+    ),
   );
 
 const forecastMapRead = (geo: string, outcome: string, month?: string | null) =>
   cached(`forecast-map|${geo}|${outcome}|${month ?? ""}`, () =>
-    fetchForecastMap(geo, outcome, month),
+    loadWithOutlines(geo, (geometry) =>
+      fetchForecastMap(geo, outcome, month, undefined, geometry),
+    ),
   );
 const forecastRead = (geo: string, outcome: string) =>
   cached(`forecast|${geo}|${outcome}`, () => fetchForecast(geo, outcome));
 
 const populationRead = (geo: string, measure: PopulationMeasure) =>
-  cached(`population|${geo}|${measure}`, () => fetchPopulation(geo, measure));
+  cached(`population|${geo}|${measure}`, () =>
+    loadWithOutlines(geo, (geometry) => fetchPopulation(geo, measure, geometry)),
+  );
 
 /** The first of the frame and its children that has the read. */
 async function firstAvailable<T>(ids: string[], read: (id: string) => Promise<T>) {
@@ -305,8 +305,6 @@ export function ExploreApp() {
     outlook: HeatOutlook | null;
     baseline: HeatOutlook | null;
   } | null>(null);
-  const [actions, setActions] = useState<Action[]>([]);
-  const [showActions, setShowActions] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const [frameView, setFrameView] = useState<"selection" | "frame">("selection");
 
@@ -342,19 +340,6 @@ export function ExploreApp() {
 
   const placeById = useMemo(() => new Map(places.map((p) => [p.id, p])), [places]);
   const frame = placeById.get(state.frame);
-  // Actions differ by country (and its wording), not by place within it.
-  const actionCountry = frame?.countryCode;
-  useEffect(() => {
-    if (!actionCountry) return;
-    cached(`actions:${actionCountry}`, () => listActions(state.frame))
-      .then(({ items }) =>
-        setActions(
-          [...items].sort((a, b) => Number(isHeatAction(b)) - Number(isHeatAction(a))),
-        ),
-      )
-      .catch(() => setActions([]));
-    // The frame matters only through its country.
-  }, [actionCountry]);
   const focusId = state.selected ?? state.frame;
   const focus = placeById.get(focusId);
   const trail = useMemo(() => lineage(places, focusId), [places, focusId]);
@@ -400,27 +385,6 @@ export function ExploreApp() {
       cancelled = true;
     };
   }, [state.frame]);
-
-  // The vulnerability assessment, as dots over whatever the map shows.
-  const [vraOverlay, setVraOverlay] = useState<{
-    key: string;
-    data: MapResponse | null;
-  } | null>(null);
-  useEffect(() => {
-    if (!state.vra) return;
-    let cancelled = false;
-    cached(`vra|${state.frame}`, () => fetchVraMap(state.frame, null))
-      .then((data) => !cancelled && setVraOverlay({ key: state.frame, data }))
-      .catch(() => !cancelled && setVraOverlay({ key: state.frame, data: null }));
-    return () => {
-      cancelled = true;
-    };
-  }, [state.vra, state.frame]);
-  const vraMap = state.vra && vraOverlay?.key === state.frame ? vraOverlay.data : null;
-  const vraError =
-    state.vra && vraOverlay?.key === state.frame && !vraOverlay.data
-      ? "No vulnerability assessment is published for this area yet."
-      : null;
 
   // The forecast's months, from the frame's first forecast map.
   const forecastKey = `${state.frame}|${state.outcome}`;
@@ -583,17 +547,27 @@ export function ExploreApp() {
       return {
         key: `outlook-map|${geo}|${outcome}|${period}|${scenario ?? ""}`,
         load: () =>
-          fetchHeatOutlookMap(geo, null, {
-            outcome,
-            period,
-            scenario: scenario ?? undefined,
-          }),
+          loadWithOutlines(geo, (geometry) =>
+            fetchHeatOutlookMap(
+              geo,
+              null,
+              { outcome, period, scenario: scenario ?? undefined },
+              geometry,
+            ),
+          ),
       };
     }
     return {
       key: `observed-map|${geo}|${outcome}|${observedMonth ?? ""}`,
       load: () =>
-        fetchObservedRiskMap(geo, null, { outcome, month: observedMonth ?? undefined }),
+        loadWithOutlines(geo, (geometry) =>
+          fetchObservedRiskMap(
+            geo,
+            null,
+            { outcome, month: observedMonth ?? undefined },
+            geometry,
+          ),
+        ),
     };
   })();
   const mapKey = mapRead?.key ?? null;
@@ -699,7 +673,6 @@ export function ExploreApp() {
       scenario: scenario ?? undefined,
     },
   });
-  const heatActions = actions.filter(isHeatAction);
 
   const open = (id: string) => {
     const hasChildren = children(places, id).length > 0;
@@ -1152,22 +1125,6 @@ export function ExploreApp() {
                 ))}
               </div>
             )}
-            <label className={styles.vraSwitch}>
-              <input
-                type="checkbox"
-                role="switch"
-                checked={state.vra}
-                onChange={(event) => update({ vra: event.target.checked })}
-              />
-              <span>
-                Vulnerability (VRA)
-                <small role={state.vra && vraError ? "status" : undefined}>
-                  {state.vra && vraError
-                    ? vraError
-                    : "Dots over the map: larger and darker for more vulnerable areas."}
-                </small>
-              </span>
-            </label>
           </section>
 
           {/* The seasonal cycle stays whatever the time: the place's year in context. */}
@@ -1235,18 +1192,7 @@ export function ExploreApp() {
 
           <section className={styles.section} data-testid="explore-act">
             <h2>Act on it</h2>
-            <p className={styles.muted}>
-              {heatActions.length} actions in the repository reduce heat risk. Pick the
-              ones that fit {focus?.name ?? "this place"} and build a plan.
-            </p>
             <div className={styles.actRow}>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={() => setShowActions(true)}
-              >
-                See actions
-              </button>
               <a
                 className={styles.planButton}
                 href={planHref}
@@ -1291,7 +1237,6 @@ export function ExploreApp() {
             onOpen={open}
             onHover={prefetch}
             onOutside={openPoint}
-            overlay={vraMap}
             childLabel={(id) => {
               const below = children(places, id);
               return below.length ? `${below[0].levelLabel.toLowerCase()}s` : null;
@@ -1362,11 +1307,6 @@ export function ExploreApp() {
                 </span>
               ))}
             </div>
-            {vraMap && (
-              <small className={styles.legendVra}>
-                <i /> Vulnerability (VRA): larger, darker dots are more vulnerable
-              </small>
-            )}
             {layer === "population" && peopleCounts && (
               <small className={styles.legendSource}>
                 Source:{" "}
@@ -1432,14 +1372,6 @@ export function ExploreApp() {
               )}
             </small>
           </div>
-          {showActions && (
-            <ActionsDrawer
-              actions={actions}
-              placeName={focus?.name ?? "this place"}
-              planHref={planHref}
-              onClose={() => setShowActions(false)}
-            />
-          )}
         </main>
       </div>
     </div>

@@ -35,16 +35,26 @@ export type PlanFigure = {
 export type RiskLevel = "elevated" | "possible" | "not_detected" | "unknown";
 export type PlanTiming = "before" | "during" | "after";
 
+export type PlanStatus = "draft" | "saved";
+
 export type SavedPlan = {
   id: string;
   name: string;
+  /** A Configure plan wizard plan is a draft until it is saved. */
+  status: PlanStatus;
   geography_id: string;
   admin_unit_id: string | null;
   outcome: string;
+  hazard: string;
+  outcomes: string[];
+  /** ISO dates (YYYY-MM-DD) the plan runs between; null for a saved view. */
+  start_date: string | null;
+  end_date: string | null;
   choices: PlanChoices;
   figure: PlanFigure;
   signals: { risk_level: RiskLevel; timing: PlanTiming };
   created_at: string;
+  updated_at: string;
 };
 
 export type SavedPlanInput = {
@@ -52,7 +62,21 @@ export type SavedPlanInput = {
   geography_id: string;
   admin_unit_id: string | null;
   outcome: string;
-  choices: PlanChoices;
+  choices?: PlanChoices;
+  status?: PlanStatus;
+  start_date?: string;
+  end_date?: string;
+};
+
+/** One wizard step's changes; fields left out keep their saved values. */
+export type SavedPlanChanges = {
+  name?: string;
+  start_date?: string;
+  end_date?: string;
+  hazard?: string;
+  outcomes?: string[];
+  /** The wizard's last step finishes a draft. */
+  status?: "saved";
 };
 
 const ERROR_MESSAGES: Record<string, string> = {
@@ -63,6 +87,20 @@ const ERROR_MESSAGES: Record<string, string> = {
     "The published model does not offer this selection. Change it and try again.",
   SAVED_PLAN_LIMIT: "You have 100 saved plans. Remove one to save another.",
   SAVED_PLAN_NOT_FOUND: "This plan no longer exists.",
+  CAPABILITY_NOT_ALLOWED: "Your role can read plans here but not change them.",
+  PLAN_TIMELINE_INVALID: "Choose an end date on or after the start date.",
+  PLAN_START_IN_PAST: "A plan starts today or later. Choose a later start date.",
+  PLAN_TIMELINE_TOO_LONG:
+    "A plan can cover up to 24 months. Choose an earlier end date.",
+  PLAN_HAZARD_UNAVAILABLE: "No model covers this climate hazard yet.",
+  PLAN_OUTCOME_INVALID: "Choose health outcomes that CHART models.",
+  PLAN_DISTRICT_INVALID:
+    "A chosen district is not part of this place. Reload and try again.",
+  PLAN_DISTRICTS_UNAVAILABLE: "No districts are mapped for this place yet.",
+  PLAN_ACTION_INVALID:
+    "An action is no longer in the repository. Reload and try again.",
+  PLAN_ACTION_OWNER_INVALID: "Choose an owner from this country's departments.",
+  PLAN_ACTION_DUE_INVALID: "Choose a due date within the plan's dates.",
 };
 
 async function failure(response: Response, fallback: string): Promise<Error> {
@@ -106,10 +144,142 @@ export async function createSavedPlan(input: SavedPlanInput): Promise<SavedPlan>
   return (await response.json()) as SavedPlan;
 }
 
+export async function updateSavedPlan(
+  planId: string,
+  changes: SavedPlanChanges,
+): Promise<SavedPlan> {
+  const response = await authFetch(
+    `/api/chart/saved-plans/${encodeURIComponent(planId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(changes),
+    },
+  );
+  if (!response.ok) throw await failure(response, "The plan could not be saved.");
+  return (await response.json()) as SavedPlan;
+}
+
 export async function deleteSavedPlan(planId: string): Promise<void> {
   const response = await authFetch(
     `/api/chart/saved-plans/${encodeURIComponent(planId)}`,
     { method: "DELETE" },
   );
   if (!response.ok) throw await failure(response, "The plan could not be removed.");
+}
+
+/** One district beneath the plan's place (Configure plan, step 3). */
+export type PlanDistrictArea = {
+  geography_id: string;
+  name: string;
+  level: string;
+  value_percent: number | null;
+  missing_reason: string | null;
+  /** 1 for the highest share; null without a share. */
+  rank: number | null;
+  /** At or above the elevated band (5%), as the action repository's priority areas. */
+  suggested: boolean;
+  selected: boolean;
+};
+
+export type PlanDistricts = {
+  plan_id: string;
+  outcome: string;
+  /** The published outlook's annual average, else the observed risk map. */
+  source: "projection" | "observed";
+  month: string | null;
+  /** False until the plan's districts are saved; the suggested ones are selected. */
+  saved: boolean;
+  areas: PlanDistrictArea[];
+};
+
+export async function getPlanDistricts(
+  planId: string,
+  signal?: AbortSignal,
+): Promise<PlanDistricts> {
+  const response = await authFetch(
+    `/api/chart/saved-plans/${encodeURIComponent(planId)}/districts`,
+    { cache: "no-store", signal },
+  );
+  if (!response.ok) throw await failure(response, "The districts could not load.");
+  return (await response.json()) as PlanDistricts;
+}
+
+export async function savePlanDistricts(
+  planId: string,
+  geographyIds: string[],
+): Promise<PlanDistricts> {
+  const response = await authFetch(
+    `/api/chart/saved-plans/${encodeURIComponent(planId)}/districts`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ geography_ids: geographyIds }),
+    },
+  );
+  if (!response.ok) throw await failure(response, "The districts could not be saved.");
+  return (await response.json()) as PlanDistricts;
+}
+
+export type PlanPhase = "before" | "during" | "after";
+
+/** One repository action ranked for a plan (Configure plan, step 4). */
+export type PlanActionItem = {
+  id: string;
+  title: string;
+  summary: string;
+  seasons: PlanPhase[];
+  departments: string[];
+  cost_level: string | null;
+  /** Why it ranks where it does. */
+  reasons: string[];
+  rank: number;
+  /** Its season falls inside the plan's dates. */
+  recommended: boolean;
+  selected: boolean;
+  owner_department_id: number | null;
+  due_date: string | null;
+};
+
+export type PlanActions = {
+  plan_id: string;
+  phases: PlanPhase[];
+  saved: boolean;
+  items: PlanActionItem[];
+  departments: { id: number; name: string }[];
+  priority_districts: string[];
+};
+
+export type PlanActionChoice = {
+  action_id: string;
+  owner_department_id: number | null;
+  due_date: string | null;
+};
+
+export async function getPlanActions(
+  planId: string,
+  signal?: AbortSignal,
+): Promise<PlanActions> {
+  const response = await authFetch(
+    `/api/chart/saved-plans/${encodeURIComponent(planId)}/actions`,
+    { cache: "no-store", signal },
+  );
+  if (!response.ok) throw await failure(response, "The actions could not load.");
+  return (await response.json()) as PlanActions;
+}
+
+export async function savePlanActions(
+  planId: string,
+  items: PlanActionChoice[],
+): Promise<PlanActions> {
+  const response = await authFetch(
+    `/api/chart/saved-plans/${encodeURIComponent(planId)}/actions`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items }),
+    },
+  );
+  if (!response.ok) throw await failure(response, "The actions could not be saved.");
+  return (await response.json()) as PlanActions;
 }

@@ -9,6 +9,9 @@ import type { PlanTiming } from "@/lib/savedPlansClient";
 
 export type CostLevel = "No additional cost" | "Low" | "Medium" | "High" | "Variable";
 export type Reference = { citation: string; url: string | null };
+export type ActionImage = { url: string; filename: string };
+/** A PDF and, when Airtable made one, a picture of its first page. */
+export type ActionDocument = ActionImage & { preview_url: string | null };
 
 export type Action = {
   id: string;
@@ -29,9 +32,15 @@ export type Action = {
   expected_outcomes: string;
   decision_trigger: string;
   trigger_sources: string[];
+  trigger_alert_level: string | null;
+  trigger_threshold: number | null;
+  trigger_threshold_unit: string | null;
+  trigger_lead_days: number | null;
   references: Reference[];
   case_studies: Reference[];
-  images: { url: string; filename: string }[];
+  thumbnail: ActionImage | null;
+  images: ActionImage[];
+  documents: ActionDocument[];
 };
 
 export type ActionList = {
@@ -57,4 +66,20 @@ export async function listActions(
   });
   if (!response.ok) throw new Error("Recommended actions could not be loaded.");
   return (await response.json()) as ActionList;
+}
+
+export async function submitProposal(proposal: {
+  title: string;
+  description: string;
+  evidence: string;
+}) {
+  const response = await authFetch("/api/chart/actions/submissions", {
+    method: "POST",
+    auth: false,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(proposal),
+  });
+  if (response.status !== 201 || (await response.json()).status !== "pending_review") {
+    throw new Error("Action submission unconfirmed.");
+  }
 }

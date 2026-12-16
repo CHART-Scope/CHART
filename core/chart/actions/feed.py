@@ -1,11 +1,11 @@
-"""Read the public action feed, keep the last good copy, resolve it per country.
+"""Read the published action feed, keep the last good copy, resolve it per country.
 
-``CHART_ACTIONS_URL`` names the feed; it defaults to the CHART project's public
-file so a fresh checkout shows real actions with no account or key. Set it to
-another URL to serve your own actions, or to an empty string to use only the
-copy bundled with the package (``actions.json``). A feed that cannot be read
-or fails validation never replaces the last good copy; before any good read,
-the bundled copy is served.
+``CHART_ACTIONS_URL`` names the feed: an ``https://`` URL, or an ``s3://``
+URL read with the process's AWS credentials (on the server, the instance
+role). Unset or empty, only the copy bundled with the package
+(``actions.json``) is served, so a fresh checkout works with no account or
+key. A feed that cannot be read or fails validation never replaces the last
+good copy; before any good read, the bundled copy is served.
 """
 
 from __future__ import annotations
@@ -21,13 +21,20 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from .schemas import ActionContent, ActionFeed, ActionList, FeedAction, FeedSource
-
-DEFAULT_FEED_URL = (
-    "https://chart-actions-repository.s3.eu-north-1.amazonaws.com/v1/actions.json"
+from .schemas import (
+    ActionContent,
+    ActionFeed,
+    ActionList,
+    Document,
+    FeedAction,
+    FeedSource,
 )
+
+#: No feed unless the deployment names one; the bundled copy is the default.
+DEFAULT_FEED_URL = ""
 BUNDLED_PATH = Path(__file__).with_name("actions.json")
 MAX_BYTES = 5 * 1024 * 1024
+MAX_DOCUMENT_BYTES = 25 * 1024 * 1024
 
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()
@@ -75,25 +82,118 @@ def list_actions(country: str | None) -> ActionList:
 
 
 def resolve(action: FeedAction, country: str | None) -> ActionContent:
-    """The action as read in ``country``: its own wording where it has some."""
+    """The action as read in ``country``: the generic text followed by the
+    country's own, and the country's own lists where it has some."""
 
     content = action.model_dump(exclude={"countries", "by_country"})
     local = action.by_country.get(country or "")
-    if local is not None:
-        content.update(
-            {field: value for field, value in local.model_dump().items() if value}
-        )
+    for field, value in (local.model_dump() if local else {}).items():
+        if not value:
+            continue
+        if isinstance(value, str) and content[field]:
+            value = f"{content[field]}\n\n{value}"
+        content[field] = value
     return ActionContent.model_validate(content)
 
 
 def _fetch(url: str) -> ActionFeed:
-    request = urllib.request.Request(url, headers={"User-Agent": "CHART"})
     timeout = float(os.getenv("CHART_ACTIONS_TIMEOUT_SECONDS", "5"))
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        body = response.read(MAX_BYTES + 1)
+    if url.startswith("s3://"):
+        body = _read_s3(url, timeout)
+    else:
+        request = urllib.request.Request(url, headers={"User-Agent": "CHART"})
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = response.read(MAX_BYTES + 1)
     if len(body) > MAX_BYTES:
         raise ValueError("action feed is larger than 5 MB")
     return ActionFeed.model_validate(json.loads(body))
+
+
+def find_document(name: str) -> Document | None:
+    """A PDF the current feed publishes, by its file name."""
+
+    feed, _source = load_feed()
+    for action in feed.actions:
+        for document in action.documents:
+            if document.url.rsplit("/", 1)[-1] == name:
+                return document
+    return None
+
+
+def read_document(name: str) -> bytes:
+    """The PDF's bytes, read from beside the feed (never from a URL in it)."""
+
+    return read_asset("documents", name)
+
+
+#: Folders the publisher writes beside ``actions.json``.
+ASSET_FOLDERS = ("images", "documents")
+
+
+def find_asset(folder: str, name: str) -> bool:
+    """Whether the current feed publishes ``<folder>/<name>``: a thumbnail,
+    a picture, a PDF or a PDF's preview. Only published files are served."""
+
+    feed, _source = load_feed()
+    suffix = f"/{folder}/{name}"
+    for action in feed.actions:
+        urls = [image.url for image in action.images]
+        if action.thumbnail:
+            urls.append(action.thumbnail.url)
+        for document in action.documents:
+            urls.append(document.url)
+            if document.preview_url:
+                urls.append(document.preview_url)
+        if any(url.endswith(suffix) for url in urls):
+            return True
+    return False
+
+
+def read_asset(folder: str, name: str) -> bytes:
+    """Bytes of ``<folder>/<name>`` from beside the feed, read the same way as
+    the feed itself (``https://`` anonymously, ``s3://`` with credentials).
+    The bucket is private, so the browser gets these through the API."""
+
+    if folder not in ASSET_FOLDERS:
+        raise ValueError(f"not an asset folder: {folder}")
+    base = os.getenv("CHART_ACTIONS_URL", DEFAULT_FEED_URL).strip()
+    if not base:
+        raise OSError("no action feed is configured")
+    url = f"{base.rsplit('/', 1)[0]}/{folder}/{name}"
+    if url.startswith("s3://"):
+        body = _read_s3(url, timeout=30, limit=MAX_DOCUMENT_BYTES)
+    else:
+        request = urllib.request.Request(url, headers={"User-Agent": "CHART"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            body = response.read(MAX_DOCUMENT_BYTES + 1)
+    if len(body) > MAX_DOCUMENT_BYTES:
+        raise ValueError("document is larger than 25 MB")
+    return body
+
+
+def _read_s3(url: str, timeout: float, limit: int = MAX_BYTES) -> bytes:
+    """The object at ``s3://bucket/key``, read with the ambient AWS credentials.
+
+    The bucket is private: on the server the instance role grants the read,
+    on a laptop a signed-in CLI profile does. At most ``limit + 1`` bytes are
+    read so the caller can reject an oversized object. Failures surface as
+    ``OSError`` so the caller treats them like any unreachable feed.
+    """
+    import boto3
+    from botocore.config import Config
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    bucket, _, key = url[len("s3://") :].partition("/")
+    if not bucket or not key:
+        raise ValueError(f"not an s3://bucket/key URL: {url}")
+    client = boto3.client(
+        "s3", config=Config(connect_timeout=timeout, read_timeout=timeout)
+    )
+    try:
+        response = client.get_object(Bucket=bucket, Key=key)
+        return response["Body"].read(limit + 1)
+    except (BotoCoreError, ClientError) as exc:
+        raise OSError(f"cannot read {url}: {exc}") from exc
 
 
 @lru_cache(maxsize=1)

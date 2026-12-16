@@ -90,10 +90,15 @@ test("the three tabs swap figures and map in place; the forecast follows its mon
   const estimate = outlook.getByTestId("outlook-estimate");
   await expect(estimate).toContainText("may be attributable to heat exposure.");
   await expect(outlook.getByText("No data yet")).toBeVisible();
-  // The forecast is only asked for once its tab opens.
-  expect(api.requests.some((request) => request.includes("/forecast"))).toBe(false);
+  // Every tab's figures and map load with the first, so switching is instant.
+  const forecastReads = /\/heat-outlook\/geo-ke(-kajiado)?\/forecast(\/map)?\?/;
+  await expect
+    .poll(() => api.requests.filter((request) => forecastReads.test(request)).length)
+    .toBe(2);
   const map = outlook.locator('svg[role="group"]');
   await expect(map).toHaveCount(1);
+  // Mark the map: switching tab must recolour it, never replace it.
+  await map.evaluate((element) => element.setAttribute("data-e2e-kept", "map"));
   const observedMap = await map.boundingBox();
   const observedFigures = await outlook
     .getByRole("img", { name: /of 100/ })
@@ -101,6 +106,10 @@ test("the three tabs swap figures and map in place; the forecast follows its mon
 
   await outlook.getByRole("tab", { name: "Forecasted" }).click();
   await expect(page).toHaveURL(/view=forecast/);
+  // Answered from what was already loaded: no new forecast request, no
+  // placeholder, the same map element.
+  expect(api.requests.filter((request) => forecastReads.test(request))).toHaveLength(2);
+  await expect(outlook.locator('svg[data-e2e-kept="map"]')).toHaveCount(1);
   await expect(estimate).toContainText(
     "At a forecasted maximum temperature of 28.0 °C in Nov 2026, 12.0% of low birth weight cases in Kajiado County may be attributable to heat exposure.",
   );
@@ -127,8 +136,8 @@ test("the three tabs swap figures and map in place; the forecast follows its mon
   ]);
   await expect(outlook.getByRole("combobox", { name: "Year" })).toHaveCount(0);
   await expect(outlook.getByText("Outside forecast window")).toHaveCount(0);
-  // Saved plans hold observed or projected views only.
-  await expect(outlook.getByRole("button", { name: "Save plan" })).toBeDisabled();
+  // The dashboard shows data, not a plan: plans are saved from Configure plan.
+  await expect(page.getByRole("button", { name: "Save plan" })).toHaveCount(0);
   // Same panel, same columns: the map is not remounted or moved sideways.
   await expect(outlook.locator("#heat-outlook-title")).toContainText("Kajiado County");
   await expect(map).toHaveCount(1);
@@ -226,7 +235,7 @@ test("projected: time horizon, emission scenario cards and reference period", as
   expect(api.unhandled).toEqual([]);
 });
 
-test("filter bar: labelled dropdowns, health domain, and Configure plan opens the actions", async ({
+test("filter bar: labelled dropdowns, health domain, Configure plan opens the wizard", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -269,11 +278,18 @@ test("filter bar: labelled dropdowns, health domain, and Configure plan opens th
   await expect(page.getByRole("region", { name: "After heat season" })).toBeVisible();
   await expect(actions.getByRole("button").first()).toContainText("Not started");
 
+  // Configure plan opens the plan wizard (canvas frame 10) on the place shown.
   await bar.getByRole("link", { name: "Configure plan" }).click();
-  await page.waitForURL(/\/dashboard\/geo-ke\/actions\?/);
+  await page.waitForURL(/\/dashboard\/geo-ke\/configure\?/);
   const url = new URL(page.url());
   expect(url.searchParams.get("outcome")).toBe("lbw");
   expect(url.searchParams.get("admin_unit")).toBe("geo-ke-kajiado");
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Timeline of focus" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Plan name")).toHaveValue(/^Kajiado heat-health plan/);
+
+  await page.goto("/dashboard/geo-ke/actions?outcome=lbw&admin_unit=geo-ke-kajiado");
   const view = page.getByRole("group", { name: "View" });
   await expect(view.getByRole("button", { name: "List" })).toHaveAttribute(
     "aria-pressed",

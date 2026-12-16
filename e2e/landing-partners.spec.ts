@@ -9,11 +9,11 @@ for (const width of [1440, 768, 390]) {
     const partners = page.getByRole("list", { name: "Partners" });
     // The coalition row, in the order of the design.
     const coalition = [
-      ["Amref Health Africa", "https://amref.org/"],
       ["AMP Health", "https://amphealth.org/"],
-      ["SCOPE Impact", "https://scopeimpact.fi/"],
-      ["PATH", "https://www.path.org/"],
+      ["Amref Health Africa", "https://amref.org/"],
       ["CEEW", "https://www.ceew.in/"],
+      ["PATH", "https://www.path.org/"],
+      ["SCOPE Impact", "https://scopeimpact.fi/"],
     ];
     await expect(partners.getByRole("link")).toHaveCount(coalition.length);
     for (const [index, [name]] of coalition.entries()) {

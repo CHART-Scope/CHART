@@ -124,6 +124,10 @@ class AppUser(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Installation-wide administrator (docs/access-control.md).
+    is_platform_admin: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -135,52 +139,6 @@ class AppUser(Base):
         Index("users_username_unique", "username", unique=True),
         Index("users_email_unique", "email", unique=True),
         Index("users_status_idx", "status"),
-    )
-
-
-class UserRoleRecord(Base):
-    __tablename__ = "user_roles"
-
-    user_id: Mapped[str] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
-    )
-    role: Mapped[str] = mapped_column(String(64), primary_key=True)
-    source: Mapped[str] = mapped_column(String(64), nullable=False, default="keycloak")
-    synced_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
-    )
-
-    __table_args__ = (Index("user_roles_role_idx", "role"),)
-
-
-class UserGeographyScopeRecord(Base):
-    __tablename__ = "user_geography_scopes"
-
-    id: Mapped[str] = mapped_column(String(128), primary_key=True)
-    user_id: Mapped[str] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
-    )
-    geography_id: Mapped[str] = mapped_column(
-        ForeignKey("geographies.id", ondelete="CASCADE"), nullable=False
-    )
-    source: Mapped[str] = mapped_column(String(64), nullable=False, default="keycloak")
-    external_group_path: Mapped[str | None] = mapped_column(String(512))
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
-    )
-
-    __table_args__ = (
-        Index(
-            "user_geography_scopes_user_geo_source_unique",
-            "user_id",
-            "geography_id",
-            "source",
-            unique=True,
-        ),
-        Index("user_geography_scopes_user_idx", "user_id"),
     )
 
 
@@ -227,15 +185,15 @@ class WorkspaceRecord(Base):
 
     id: Mapped[str] = mapped_column(String(128), primary_key=True)
     name: Mapped[str] = mapped_column(String(256), nullable=False)
+    # One workspace per country; null only on rows from before migration 035
+    # that no country claimed.
+    country_code: Mapped[str | None] = mapped_column(String(8))
     planning_cycle: Mapped[str | None] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
     geography_id: Mapped[str | None] = mapped_column(
         ForeignKey("geographies.id", ondelete="SET NULL")
     )
     created_by_user_id: Mapped[str | None] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL")
-    )
-    owner_user_id: Mapped[str | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -247,33 +205,7 @@ class WorkspaceRecord(Base):
 
     __table_args__ = (
         Index("workspaces_geography_idx", "geography_id"),
-        Index("workspaces_owner_user_idx", "owner_user_id"),
-    )
-
-
-class WorkspaceMemberRecord(Base):
-    __tablename__ = "workspace_members"
-
-    id: Mapped[str] = mapped_column(String(128), primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(
-        ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
-    )
-    user_id: Mapped[str] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
-    )
-    role: Mapped[str] = mapped_column(String(32), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
-    )
-
-    __table_args__ = (
-        Index(
-            "workspace_members_workspace_user_unique",
-            "workspace_id",
-            "user_id",
-            unique=True,
-        ),
-        Index("workspace_members_user_idx", "user_id"),
+        Index("workspaces_country_unique", "country_code", unique=True),
     )
 
 
@@ -1334,7 +1266,7 @@ class LearningProgressRecord(Base):
 class LearningPreferenceRecord(Base):
     """What a user told us they care about, for ranking the catalogue.
 
-    Distinct from ``user_roles``: a Keycloak role governs what someone may
+    Distinct from access: a role granted at a place governs what someone may
     do, whereas ``audience_id`` is a self-declared "this is the job I am
     doing" used only to order recommendations. One row per user.
     """
@@ -1582,6 +1514,10 @@ class SavedPlan(Base):
     by the API at save time. ``figure`` is the estimate the published model
     gave for them then, so a plan keeps the modelling it was made from even
     after a newer release replaces it. Plans are private to their owner.
+
+    The Configure plan wizard fills in the rest step by step: a ``draft``
+    until it is saved, the dates it runs between and the hazard and health
+    outcomes it addresses.
     """
 
     __tablename__ = "saved_plan"
@@ -1604,11 +1540,89 @@ class SavedPlan(Base):
     # written for; reused until any of them changes, so a page view does not
     # call the language model again.
     insight: Mapped[dict | None] = mapped_column(_JSON)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="saved", server_default="saved"
+    )
+    start_date: Mapped[date | None] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    hazard: Mapped[str] = mapped_column(String(64), nullable=False)
+    outcomes: Mapped[list] = mapped_column(_JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_saved_plan_user", "user_id", "created_at"),
+        CheckConstraint("status IN ('draft', 'saved')", name="ck_saved_plan_status"),
+        CheckConstraint(
+            "(start_date IS NULL) = (end_date IS NULL) AND end_date >= start_date",
+            name="ck_saved_plan_timeline",
+        ),
+    )
+
+
+class PlanDistrict(Base):
+    """A district a plan focuses on, chosen in the Configure plan wizard.
+
+    ``rank``, ``value_percent`` and ``source`` are the ranking the planner
+    chose from (the published outlook, else the observed risk map), kept so
+    the plan's report shows the figures it was made with.
+    """
+
+    __tablename__ = "plan_district"
+
+    plan_id: Mapped[str] = mapped_column(
+        ForeignKey("saved_plan.id", ondelete="CASCADE"), primary_key=True
+    )
+    geography_id: Mapped[str] = mapped_column(
+        ForeignKey("geographies.id", ondelete="CASCADE"), primary_key=True
+    )
+    rank: Mapped[int | None] = mapped_column(Integer)
+    value_percent: Mapped[float | None] = mapped_column(Float)
+    suggested: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
-    __table_args__ = (Index("ix_saved_plan_user", "user_id", "created_at"),)
+    __table_args__ = (
+        CheckConstraint(
+            "source IN ('projection', 'observed')", name="ck_plan_district_source"
+        ),
+    )
+
+
+class PlanAction(Base):
+    """An action a plan includes (Configure plan, step 4).
+
+    ``action_id`` is the action feed's id; the title, seasons and cost are
+    copied in, since the feed changes after the plan is made. The owner is a
+    department of the plan's country.
+    """
+
+    __tablename__ = "plan_action"
+
+    plan_id: Mapped[str] = mapped_column(
+        ForeignKey("saved_plan.id", ondelete="CASCADE"), primary_key=True
+    )
+    action_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    seasons: Mapped[list] = mapped_column(_JSON, nullable=False)
+    cost_level: Mapped[str | None] = mapped_column(String(64))
+    rank: Mapped[int] = mapped_column(Integer, nullable=False)
+    owner_department_id: Mapped[int | None] = mapped_column(
+        ForeignKey("department.id", ondelete="SET NULL")
+    )
+    due_date: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class RecommendationSetting(Base):
@@ -1661,4 +1675,235 @@ class HeatSeasonSetting(Base):
         # Portable for the SQLite test stores; migration 033 checks the
         # letters too on PostgreSQL, and the service validates the cycle.
         CheckConstraint("length(months) = 12", name="ck_heat_season_months"),
+    )
+
+
+class Department(Base):
+    """A department taking part in planning in a workspace (Health, Water, …).
+
+    Rows, never an enum: a workspace starts with a seeded list and its
+    members add, rename and archive their own (docs/access-control.md).
+    """
+
+    __tablename__ = "department"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    country_code: Mapped[str] = mapped_column(String(8), nullable=False)
+    workspace_id: Mapped[str | None] = mapped_column(
+        String(128), ForeignKey("workspaces.id", ondelete="CASCADE")
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_user_id: Mapped[str | None] = mapped_column(
+        String(128), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("department_country_name_unique", "country_code", "name", unique=True),
+    )
+
+
+class AccessRole(Base):
+    """A named bundle of capability levels in a workspace (Planning lead, …)."""
+
+    __tablename__ = "access_role"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    key: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("access_role_workspace_key_unique", "workspace_id", "key", unique=True),
+    )
+
+
+class AccessRoleCapability(Base):
+    """A role's level (read, write or manage) on one module."""
+
+    __tablename__ = "access_role_capability"
+
+    role_id: Mapped[int] = mapped_column(
+        ForeignKey("access_role.id", ondelete="CASCADE"), primary_key=True
+    )
+    module: Mapped[str] = mapped_column(String(32), primary_key=True)
+    level: Mapped[str] = mapped_column(String(16), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "level IN ('read', 'write', 'manage')", name="ck_access_role_level"
+        ),
+    )
+
+
+class Membership(Base):
+    """A person's standing in a workspace: their grants and departments."""
+
+    __tablename__ = "membership"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    invited_by_user_id: Mapped[str | None] = mapped_column(
+        String(128), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index(
+            "membership_user_workspace_unique", "user_id", "workspace_id", unique=True
+        ),
+        CheckConstraint(
+            "status IN ('active', 'disabled')", name="ck_membership_status"
+        ),
+    )
+
+
+class MembershipGrant(Base):
+    """A role at a place: covers the geography and everything below it."""
+
+    __tablename__ = "membership_grant"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    membership_id: Mapped[int] = mapped_column(
+        ForeignKey("membership.id", ondelete="CASCADE"), nullable=False
+    )
+    role_id: Mapped[int] = mapped_column(
+        # Checked at commit (migration 035).
+        ForeignKey("access_role.id", deferrable=True, initially="DEFERRED"),
+        nullable=False,
+    )
+    geography_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("geographies.id", ondelete="CASCADE"), nullable=False
+    )
+
+    __table_args__ = (
+        Index(
+            "membership_grant_place_unique",
+            "membership_id",
+            "geography_id",
+            unique=True,
+        ),
+    )
+
+
+class MembershipDepartment(Base):
+    """The departments a member works in, within their workspace."""
+
+    __tablename__ = "membership_department"
+
+    membership_id: Mapped[int] = mapped_column(
+        ForeignKey("membership.id", ondelete="CASCADE"), primary_key=True
+    )
+    department_id: Mapped[int] = mapped_column(
+        ForeignKey("department.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class DepartmentOwnership(Base):
+    """A data source or VRA indicator group a department owns for writes."""
+
+    __tablename__ = "department_ownership"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    department_id: Mapped[int] = mapped_column(
+        ForeignKey("department.id", ondelete="CASCADE"), nullable=False
+    )
+    resource_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    resource_key: Mapped[str] = mapped_column(String(128), nullable=False)
+
+    __table_args__ = (
+        Index(
+            "department_ownership_unique",
+            "department_id",
+            "resource_kind",
+            "resource_key",
+            unique=True,
+        ),
+        Index("department_ownership_resource_idx", "resource_kind", "resource_key"),
+        CheckConstraint(
+            "resource_kind IN ('data_source', 'vra_indicator_group')",
+            name="ck_department_ownership_kind",
+        ),
+    )
+
+
+class Invitation(Base):
+    """An invitation to join a workspace with the grants and departments set."""
+
+    __tablename__ = "invitation"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    email: Mapped[str] = mapped_column(String(256), nullable=False)
+    #: The name the inviter typed, for the account a resend may recreate.
+    name: Mapped[str | None] = mapped_column(String(256))
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    invited_by_user_id: Mapped[str | None] = mapped_column(
+        String(128), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(128), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("invitation_workspace_email_idx", "workspace_id", "email"),
+        CheckConstraint(
+            "status IN ('pending', 'accepted', 'revoked', 'expired')",
+            name="ck_invitation_status",
+        ),
+    )
+
+
+class InvitationGrant(Base):
+    """A role at a place that an invitation gives once accepted."""
+
+    __tablename__ = "invitation_grant"
+
+    invitation_id: Mapped[str] = mapped_column(
+        ForeignKey("invitation.id", ondelete="CASCADE"), primary_key=True
+    )
+    geography_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("geographies.id", ondelete="CASCADE"), primary_key=True
+    )
+    role_id: Mapped[int] = mapped_column(
+        ForeignKey("access_role.id", ondelete="CASCADE"), nullable=False
+    )
+
+
+class InvitationDepartment(Base):
+    """A department an invitation places the person in once accepted."""
+
+    __tablename__ = "invitation_department"
+
+    invitation_id: Mapped[str] = mapped_column(
+        ForeignKey("invitation.id", ondelete="CASCADE"), primary_key=True
+    )
+    department_id: Mapped[int] = mapped_column(
+        ForeignKey("department.id", ondelete="CASCADE"), primary_key=True
     )

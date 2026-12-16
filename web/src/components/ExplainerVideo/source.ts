@@ -1,5 +1,9 @@
-// Served from the public model bucket so the 10 MB file stays out of the web
-// image; the poster ships with the app so the frame shows before any download.
+// The 10 MB explainer stays out of the web image. In a deployment Caddy
+// serves it same-origin from the media folder synced out of the private
+// model bucket (infra/aws/Caddyfile, /model-media/*); a build may point
+// elsewhere with NEXT_PUBLIC_EXPLAINER_VIDEO_URL. Where nothing serves it,
+// the poster stays and the page is unaffected (explainer-video.spec.ts).
 export const EXPLAINER_VIDEO_URL =
-  "https://chart-predictive-models.s3.amazonaws.com/media/chart-explainer-16x9.mp4";
+  process.env.NEXT_PUBLIC_EXPLAINER_VIDEO_URL ||
+  "/model-media/chart-explainer-16x9.mp4";
 export const EXPLAINER_POSTER = "/media/chart-explainer-poster.jpg";

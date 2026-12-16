@@ -66,8 +66,10 @@ nav:
   - Getting started: getting-started.md
   - Installation setup: installation-setup.md
   - Sign-in and email: sign-in.md
+  - Users and capabilities (design): access-control.md
   - Architecture:
       - Observed climate data: observed-climate.md
+      - Weather downscaling integration: weather-downscaling-integration.md
   - Infrastructure:
       - AWS sandbox deployment: aws-sandbox.md
   - Python core:

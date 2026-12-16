@@ -5,7 +5,6 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { AppShell } from "@/components/AppShell";
 import { IconSprite } from "@/components/Icon";
-import { IdleWarning } from "@/features/auth/IdleWarning";
 import { RequireAuth } from "@/features/auth/RequireAuth";
 import { WorkspaceSessionProvider } from "@/features/auth/WorkspaceSession";
 import { buttonClassName } from "@/components/Button";
@@ -18,12 +17,7 @@ import {
   type AuthSession,
 } from "@/lib/authClient";
 
-import {
-  activeNavForPath,
-  appNavForRoles,
-  isPublicPath,
-  redirectForPath,
-} from "./appNav";
+import { activeNavForPath, appNavFor, isPublicPath, redirectForPath } from "./appNav";
 import { RouteSkeleton } from "./PageSkeleton";
 
 /**
@@ -128,19 +122,18 @@ function ShellFrame({
 }) {
   return (
     <AppShell
-      nav={session ? appNavForRoles(session.user.roles) : []}
+      nav={session ? appNavFor(session.user) : []}
       activeNav={activeNavForPath(pathname) ?? ""}
       loading={!session}
       onSignOut={session ? signOutOfKeycloak : undefined}
       userLabel={session?.user.username}
     >
       {children}
-      {session ? <IdleWarning /> : null}
     </AppShell>
   );
 }
 
-/** Role and planning-area checks for the route, with a placeholder (inside
+/** Capability and planning-area checks for the route, with a placeholder (inside
  * the shell) while a denied user is redirected. */
 function RouteGuard({
   session,

@@ -126,7 +126,7 @@ def test_download_fill_upload_retry_and_assess_preserves_zero_and_missing(
     factory, areas = vra_frame
     values = {
         "exp.population_density": [100, 200, 300, 400],
-        "sens.elderly_share": [0, 10, 20, 30],
+        "sens.young_and_old_share": [0, 10, 20, 30],
         "haz.flood_events": [0.5, 1.5, 2.5, 3.5],
         "ac.heat_action_plan": [0, 1, 0, 1],
     }
@@ -194,11 +194,11 @@ def test_download_fill_upload_retry_and_assess_preserves_zero_and_missing(
         indicators["exp.population_density"]["normalised"],
     ) == (100, 0)
     assert (
-        indicators["sens.elderly_share"]["raw"],
-        indicators["sens.elderly_share"]["normalised"],
+        indicators["sens.young_and_old_share"]["raw"],
+        indicators["sens.young_and_old_share"]["normalised"],
     ) == (0, 0)
-    assert indicators["exp.workers_share"]["raw"] is None
-    assert indicators["exp.workers_share"]["normalised"] is None
+    assert indicators["exp.agri_workers"]["raw"] is None
+    assert indicators["exp.agri_workers"]["normalised"] is None
     missing = client.get(
         f"/vra/{FRAME}/areas/{areas[4]['geography_id']}", headers=admin_headers
     ).json()
@@ -226,7 +226,7 @@ def test_download_fill_upload_retry_and_assess_preserves_zero_and_missing(
                 "updated_run": changed,
                 "density_raw": 100,
                 "density_relative_score": 0,
-                "elderly_raw": 0,
+                "young_and_old_raw": 0,
                 "blank_rows_remain_missing": True,
             },
             indent=2,
@@ -246,16 +246,13 @@ def test_catalogue_and_templates_publish_authoritative_rules(
         assert item["value_schema"] == source["value_schema"]
         assert item["unit"] == source["unit"]
         assert item["uploadable"] == source["uploadable"]
-    assert catalogue["sens.elderly_share"]["value_schema"]["maximum"] == 100
+    assert catalogue["sens.young_and_old_share"]["value_schema"]["maximum"] == 100
     assert (
         catalogue["sens.groundwater_extraction_stage"]["value_schema"]["maximum"]
         is None
     )
     assert catalogue["haz.flood_events"]["value_schema"]["type"] == "number"
-    assert (
-        catalogue["ctx.state_health_adaptation_plan"]["value_schema"]["type"]
-        == "integer"
-    )
+    assert catalogue["ac.heat_action_plan"]["value_schema"]["type"] == "binary"
     template = client.get(f"/vra/{FRAME}/template.csv", headers=admin_headers)
     rows = list(csv.DictReader(io.StringIO(template.text)))
     assert {item["indicator_code"] for item in rows} == {
@@ -289,7 +286,10 @@ def test_selected_indicator_upload_rejects_other_codes_and_preserves_retry(
     rows[0].update(value="0", vintage="2026-e2e")
     # A valid value for another indicator must not cross the chosen import scope.
     rows[1].update(
-        indicator_code="sens.elderly_share", value="20", vintage="2026-e2e", unit=""
+        indicator_code="sens.young_and_old_share",
+        value="20",
+        vintage="2026-e2e",
+        unit="",
     )
     # Choosing one indicator must still enforce its ordinary value schema.
     rows[2].update(value="-1", vintage="2026-e2e")
@@ -356,31 +356,32 @@ def test_mixed_invalid_rows_reject_with_row_reasons_without_losing_valid_values(
     factory, areas = vra_frame
     area = areas[0]
     invalid = [
-        ("sens.elderly_share", -1, {}, "expected"),
-        ("sens.elderly_share", 101, {}, "expected"),
+        ("sens.young_and_old_share", -1, {}, "expected"),
+        ("sens.young_and_old_share", 101, {}, "expected"),
         ("ac.heat_action_plan", 2, {}, "expected"),
         ("ac.heat_action_plan", 0.5, {}, "expected"),
-        ("ctx.state_health_adaptation_plan", -1, {}, "expected"),
-        ("ctx.state_health_adaptation_plan", 1.5, {}, "expected"),
+        ("ac.health_adaptation_plan", -1, {}, "expected"),
         ("exp.population_density", -1, {}, "expected"),
         ("exp.population_density", "NaN", {}, "finite"),
         ("exp.population_density", "inf", {}, "finite"),
         ("exp.population_density", "12%", {}, "not a number"),
         ("exp.population_density", 1, {"area_code": "kajiado"}, "not an area"),
         ("not.an.indicator", 1, {}, "not in the catalogue"),
-        ("haz.heatwave_days_12m", 1, {}, "computed"),
-        ("exp.vet_facilities", 1, {}, "dropped"),
+        # Retired codes: unknown in a fresh catalogue, dropped where an older
+        # one was synced. Either way the row is refused.
+        ("haz.heatwave_days_12m", 1, {}, "haz.heatwave_days_12m' is"),
+        ("exp.vet_facilities", 1, {}, "exp.vet_facilities' is"),
         ("exp.population_density", 1, {"vintage": ""}, "vintage is required"),
         ("exp.population_density", 1, {"vintage": "x" * 33}, "32 characters"),
         ("exp.population_density", 1, {"source_name": "x" * 257}, "256 characters"),
         ("exp.population_density", 1, {"notes": "nul\x00text"}, "NUL"),
-        ("sens.elderly_share", 12, {"unit": "fraction"}, "unit"),
+        ("sens.young_and_old_share", 12, {"unit": "fraction"}, "unit"),
     ]
     rows = [row(area, code, value, **extra) for code, value, extra, _ in invalid]
     valid = {
-        "sens.elderly_share": 0,
+        "sens.young_and_old_share": 0,
         "ac.heat_action_plan": 0,
-        "ctx.state_health_adaptation_plan": 0,
+        "ac.health_adaptation_plan": 0,
         "exp.population_density": 0,
         "sens.groundwater_extraction_stage": 125,
         "sens.forest_cover_change": -4.5,
@@ -388,7 +389,12 @@ def test_mixed_invalid_rows_reject_with_row_reasons_without_losing_valid_values(
     }
     rows.extend(row(area, code, value) for code, value in valid.items())
     rows.append(
-        row(area, "sens.elderly_share", 100, area_code=" " + area["code"].upper() + " ")
+        row(
+            area,
+            "sens.young_and_old_share",
+            100,
+            area_code=" " + area["code"].upper() + " ",
+        )
     )
     rows.append(row(areas[1], "exp.population_density", ""))
     response = upload(client, admin_headers, csv_text(rows, COLUMNS))
@@ -487,7 +493,7 @@ def test_unrecoverable_csv_quoting_rejects_whole_file_before_writing(
     assert sorted(item.value for item in stored_values(factory, areas)) == [23, 24]
 
 
-def test_leaf_reader_cannot_expand_vra_access_to_parent_or_siblings(
+def test_leaf_reader_reads_the_parent_frame_but_never_sibling_detail(
     client, admin_headers, tokens, vra_frame
 ):
     factory, areas = vra_frame
@@ -501,13 +507,21 @@ def test_leaf_reader_cannot_expand_vra_access_to_parent_or_siblings(
         "/india/state/madhya-pradesh/division/bhopal/district/bhopal"
     ]
     assert client.get("/vra/indicators", headers=headers).status_code == 200
-    for requested in (own, sibling, parent):
-        for suffix in ("assessment", "map", f"areas/{own}", f"areas/{sibling}"):
-            response = client.get(f"/vra/{requested}/{suffix}", headers=headers)
-            assert (response.status_code, response.json()["error"]) == (
-                403,
-                "GEOGRAPHY_OUT_OF_SCOPE",
-            ), response.text
+    # The division above reads as context (docs/access-control.md), showing
+    # only the planner's own district; a sibling is refused.
+    for requested in (own, parent):
+        response = client.get(f"/vra/{requested}/assessment", headers=headers)
+        assert response.status_code == 200, response.text
+        assert {area["geography_id"] for area in response.json()["areas"]} <= {own}
+    for suffix in ("assessment", "map"):
+        response = client.get(f"/vra/{sibling}/{suffix}", headers=headers)
+        assert (response.status_code, response.json()["error"]) == (
+            403,
+            "GEOGRAPHY_OUT_OF_SCOPE",
+        ), response.text
+    detail = client.get(f"/vra/{own}/areas/{sibling}", headers=headers)
+    assert detail.status_code in (403, 404), detail.text
+    # A planning lead reads VRA but never writes it.
     for method, suffix in (
         ("get", "template.csv"),
         ("get", "coverage"),
@@ -526,7 +540,7 @@ def test_leaf_reader_cannot_expand_vra_access_to_parent_or_siblings(
         )
         assert (response.status_code, response.json()["error"]) == (
             403,
-            "ROLE_NOT_ALLOWED",
+            "CAPABILITY_NOT_ALLOWED",
         )
     # The parent frame remains usable by a planner whose actual scope covers it.
     response = client.get(f"/vra/{own}/assessment", headers=tokens["india-planner"])
@@ -534,11 +548,9 @@ def test_leaf_reader_cannot_expand_vra_access_to_parent_or_siblings(
     assert response.json()["geography_id"] == parent
     assert len(response.json()["areas"]) > 1
     assert {own, sibling} <= {area["geography_id"] for area in response.json()["areas"]}
-    # Country administrators retain their explicit country scope and may obtain
-    # the whole district comparison template through a leaf link.
-    assert client.get("/auth/me", headers=admin_headers).json()["geographyScopes"] == [
-        "/india"
-    ]
+    # The platform admin may obtain the whole district comparison template
+    # through a leaf link.
+    assert client.get("/auth/me", headers=admin_headers).json()["isPlatformAdmin"]
     template = client.get(f"/vra/{own}/template.csv", headers=admin_headers)
     assert template.status_code == 200, template.text
     assert len(
@@ -580,10 +592,11 @@ def test_vra_mutations_and_templates_enforce_role_and_geography_scope(
         ("post", "runs"),
         ("post", "values"),
     ):
+        # Kenya's planning lead reads VRA there but never writes it.
         response = client.request(
             method,
             f"/vra/geo-ke/{path}",
-            headers={**admin_headers, "Content-Type": "text/csv"},
+            headers={**tokens["kenya-planner"], "Content-Type": "text/csv"},
             content=text if path == "values" else None,
         )
         assert response.status_code == 403, response.text

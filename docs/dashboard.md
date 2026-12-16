@@ -14,7 +14,7 @@ month in `forecast_month`. Projected choices also retain `scenario`, `period`,
 
 The filter bar labels every dropdown (place levels, **Climate hazard**,
 **Health domain**, **Health outcome**) and ends with **Configure plan**, which
-opens the recommended actions for the same place and outcome. Domains no model
+opens the plan wizard (below) for the same place and outcome. Domains no model
 covers yet are listed as "coming soon" and cannot be picked.
 
 ```
@@ -66,8 +66,7 @@ and the map's shading, not the place, question or columns.
   Explore shows: up to six months ahead, shown as one row of month chips
   with the year written on the first month and on January (no year
   dropdown). It is loaded only when the tab opens, and a place without a
-  saved forecast says so. Forecasts cannot be saved to a plan yet, so
-  **Save plan** is disabled on this tab.
+  saved forecast says so. Start a plan with **Configure plan**.
 - **Projected** — three rows: **Time horizon** (the window lengths, e.g.
   10 or 20 years, when the release publishes several — picking one opens its
   first future period, named in the sentence; otherwise the periods
@@ -83,11 +82,30 @@ in the release documentation, and is used only as the message when no estimate
 is reported. A **See more** link beside the panel label opens the published
 methodology; there are no seasonal or all-periods tables.
 
-Switching place, tab, month or scenario never blanks the card. Each place's
-capabilities and actions are cached for the session; while a new place's
-figures load, the previous ones stay on screen dimmed and still named after
-their place, and are replaced (or cleared, if the new place has none) when the
-answer arrives. The map keeps its last shading until the next one loads.
+Switching place, tab, month or scenario never blanks the card. The overview is
+drawn by the dashboard layout (`web/src/app/(workspace)/dashboard/layout.tsx`)
+rather than the `[geo]` page, so a new place updates the mounted dashboard
+instead of rebuilding it. Reads go through one client-side query cache
+(TanStack Query, `web/src/lib/queryClient.tsx`): the place list, model
+catalogs, capabilities and each outlook view are kept for the session, so a
+place, month or setting seen before answers from memory. Published views are
+not re-read during a session; saving model settings in Settings clears them
+(and the kept maps) so the dashboard reads them afresh.
+
+All three tabs (Observed, Forecasted, Projected) load together, and once the
+open tab is drawn the other tabs' maps are fetched too, so switching tab is
+instant. The icon array and the map stay mounted throughout: while a new
+selection loads, the icon array keeps its last share and the map its shapes and
+last colours, then the figures shade over and the map's fills fade to the new
+values. Each place's outlines are kept from its first map; every later map of
+that place (another tab, month or setting) is requested with `geometry=false`
+and carries only each area's value, reason and odds ratio, which are laid on
+the kept outlines. Published reads and outlines are also kept in the tab's
+sessionStorage, so a reload draws them at once and refreshes them behind the
+page; the stored copy names its user and is dropped for anyone else. While the
+session is restored the dashboard placeholder already shows the science video.
+Signing out clears the cache. Settings keeps a tab you have
+opened mounted (hidden) so going back to it does not reload it.
 
 The sentence under the icon array reads "At a [forecasted / projected
 average annual] maximum temperature of X °C in <when>, N% of <outcome> cases
@@ -165,34 +183,96 @@ behind it.
 
 ## Saved plans and recommendations
 
-**Save plan** on the outlook card saves the outcome, place (with any sub-area)
-and the observed or projected selection under a name. The API resolves the
-selection and captures the estimate itself through the same outlook service
-the card reads: the attributable share with its 95% CI, the odds or risk ratio,
-the model release and the country's official heat season. A plan therefore
-keeps the modelling it was made from after a newer release is published.
-Observed views from India's live monthly model are saved without a figure, with
-the reason recorded. Plans are private to their owner, at most 100 per user,
-and hidden once their place leaves the user's geography scope
-(`/saved-plans`, see the API reference).
+Plans are saved from **Configure plan**, never from the data view: the wizard
+saves the outcome, place (with any sub-area) and the observed or projected
+selection under a name. The API resolves the selection and captures the
+estimate itself through the same outlook service the dashboard reads: the
+attributable share with its 95% CI, the odds or risk ratio, the model release
+and the country's official heat season. A plan therefore keeps the modelling it
+was made from after a newer release is published. Observed views from India's
+live monthly model are saved without a figure, with the reason recorded. Plans
+are private to their owner, at most 100 per user, and hidden once their place
+leaves the user's geography scope (`/saved-plans`, see the API reference).
 
-Saved plans are listed on the **Planning center**, where each reopens its dashboard
-view or its recommendations. The [action repository](actions.md) page opened
-with `?plan=<id>` ranks the repository's actions for the plan:
+Saved plans are listed on the **Planning center**, where each reopens its
+dashboard view or its recommendations. The [action repository](actions.md) page
+opened with `?plan=<id>` ranks the repository's actions for the plan:
 
-- The API reads the figure as a **risk level**: *clearly raised* when the
-  ratio's 95% CI lies above 1, *possibly raised* when only the central estimate
-  does (or a share is reported without a ratio), *not detected* otherwise, and
-  *unknown* without a figure.
-- **Timing**: a projection plans ahead (*before the heat season*); an observed
-  month inside the official season is *during*, up to two months after it
-  *after*, otherwise *before*.
+- The API reads the figure as a **risk level**: _clearly raised_ when the
+  ratio's 95% CI lies above 1, _possibly raised_ when only the central estimate
+  does (or a share is reported without a ratio), _not detected_ otherwise, and
+  _unknown_ without a figure.
+- **Timing**: a projection plans ahead (_before the heat season_); an observed
+  month inside the official season is _during_, up to two months after it
+  _after_, otherwise _before_.
 - The API ranks the actions (rules by default, or a self-hosted classifier)
   and shows the top three with the reasons they rank.
 
 The insight beside them is a template unless an administrator chose a
 language model; see [Recommendations and AI](recommendations.md). The figure
 and the ranking never depend on it.
+
+The dashboard's **Recommended actions** and **See all recommended actions**
+show the actions tagged with the selected hazard and health outcome. The
+seasonal columns scroll inside their box, above the link to the full list.
+
+## Configure plan
+
+**Configure plan** opens a five-step wizard at
+`/dashboard/<geo>/configure?outcome=…&admin_unit=…&plan=<id>&step=<step>`:
+Timeline, Hazards & outcomes, Districts, Actions, and Review & export. The
+first four are built; Review & export shows in the step tabs but cannot be
+opened yet.
+
+1. **Timeline.** The plan's name and the dates it runs between. Quick select
+   picks the next planning cycle (today to the end of the review months after
+   the next heat season), the heat season only, or the next 6 or 12 months,
+   from the place's calendar in Settings > Heat seasons (the official season
+   until one is set). A bar colours each month by its phase. A plan starts
+   today or later and ends within 24 months of its start; the API checks the
+   same rules and allows a day's difference for the browser's clock. **Next**
+   saves the plan as a **draft**: a saved plan with `status: draft`, the
+   dashboard's projection captured as for any saved view.
+2. **Hazards & outcomes.** The hazard the models cover for the outcome
+   (extreme heat) and its health domain, with the roadmap's hazards and
+   domains listed as coming soon, and the health outcomes to address (at
+   least one).
+3. **Districts.** The areas beneath the plan's place (districts, divisions or
+   counties) beneath the place the dashboard framed, ranked by the
+   attributable share for the plan's first outcome,
+   from the same map the action repository's priority areas read: the
+   published outlook's annual average where it covers the place, else the
+   observed risk map's latest results. Areas at 5% or more are pre-ticked as
+   **Suggested to prioritise**, with the area the dashboard was showing when
+   **Configure plan** was pressed; areas without an estimate are listed last
+   and never suggested. Choose on the list or the map (search, Suggested, Select
+   all, Clear; at least one). **Save draft** stores the choice with each
+   area's rank, share and source (`plan_district`, migration
+   `038_plan_district`), so the report shows the figures the plan was made
+   with.
+4. **Actions.** The action repository's actions for the plan's hazard in its
+   country, ranked by the [recommendation](recommendations.md) rules read
+   against the plan: an action whose season falls inside the plan's dates (on
+   the place's heat-season calendar) scores 4 and is pre-ticked as
+   **Recommended for this plan**, one that targets an outcome the plan
+   addresses 3, and unless heat risk is clearly raised a cheaper one 2 or 1.
+   Each card shows its reasons and the plan's suggested districts. A ticked
+   action gets an owner (one of the country's departments) and a due date
+   inside the plan's dates. **Save plan** stores them (`plan_action`,
+   migration `039_plan_action`, with the action's title, seasons and cost as
+   the repository had them) and marks the plan saved.
+
+Until it is saved the plan is a **Draft** in the Planning center, and
+**Continue configuring** reopens it; a saved plan made in the wizard has
+**Edit plan**.
+
+Steps 1 and 2 are saved with `PATCH /saved-plans/{id}`, step 3 with
+`PUT /saved-plans/{id}/districts` and step 4 with
+`PUT /saved-plans/{id}/actions` then `PATCH` `status: saved` (each `GET`
+returns the ranking); the step and the draft
+live in the URL, so a reload or Back returns to the same step. Plans saved
+from the dashboard before the wizard are kept as saved, with no dates, under
+extreme heat and their own outcome (migration `037_plan_configuration`).
 
 ## Planning center
 

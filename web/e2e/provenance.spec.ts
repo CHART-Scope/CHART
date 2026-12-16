@@ -85,22 +85,18 @@ test("locally the model file used is the path on disk", async ({ page }) => {
   await expect(page.getByRole("link", { name: /s3:\/\// })).toHaveCount(0);
 });
 
-test("deployed the model file used links to its S3 object", async ({ page }) => {
-  // A deployment sends no local path, only the published artifact.
-  await openDetails(page, {
-    model_runtime_path: null,
-    model_artifact_uri: "s3://chart-predictive-models/india/mp/lbw/1.0.1/bhopal.rds",
-  });
+test("deployed the model file used is named by its S3 URI, not linked", async ({
+  page,
+}) => {
+  // A deployment sends no local path, only the published artifact. The bucket
+  // is private, so the URI is provenance text; a public link would only 403.
+  const uri = "s3://chart-predictive-models/india/mp/lbw/1.0.1/bhopal.rds";
+  await openDetails(page, { model_runtime_path: null, model_artifact_uri: uri });
 
   await expect(
     page.getByRole("term").filter({ hasText: "Model file used" }),
   ).toHaveCount(1);
-  await expect(
-    page.getByRole("link", {
-      name: "s3://chart-predictive-models/india/mp/lbw/1.0.1/bhopal.rds",
-    }),
-  ).toHaveAttribute(
-    "href",
-    "https://chart-predictive-models.s3.amazonaws.com/india/mp/lbw/1.0.1/bhopal.rds",
-  );
+  await expect(page.getByRole("definition").filter({ hasText: uri })).toBeVisible();
+  await expect(page.getByRole("link", { name: uri })).toHaveCount(0);
+  await expect(page.locator("a[href*='amazonaws.com']")).toHaveCount(0);
 });

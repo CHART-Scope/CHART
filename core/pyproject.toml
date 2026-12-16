@@ -17,6 +17,10 @@ dependencies = [
   "httpx>=0.27",
   "PyJWT[crypto]>=2.9",
   "uvicorn[standard]>=0.30",
+  "openpyxl>=3.1",
+  # Private buckets: the action feed and the model bucket are read with the
+  # instance role (chart.actions.feed, chart.recommendations.providers).
+  "boto3>=1.34",
 ]
 
 [project.scripts]
@@ -28,6 +32,7 @@ chart-purge-audit-events = "chart.audit.retention:main"
 chart-import-handover = "chart.heat_outlook.handover:main"
 chart-register-outlook-geographies = "chart.heat_outlook.geography:main"
 chart-publish-kenya = "chart.heat_outlook.publish:main"
+chart-load-vra = "chart.vra.load:main"
 
 [project.optional-dependencies]
 bedrock = ["boto3>=1.34"]
