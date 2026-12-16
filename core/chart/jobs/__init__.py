@@ -1,4 +1,4 @@
-"""Background work that used to run under Dagster, as plain functions.
+"""Background work as plain functions.
 
 One process, ``chart-worker`` (:mod:`chart.jobs.worker`), runs them on the
 host beside the API: scoring queued prediction requests, pulling a country's

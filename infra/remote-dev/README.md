@@ -7,8 +7,8 @@ its own Postgres/PostGIS, Keycloak users and realm, and Mailpit. It never joins
 the sandbox's network or uses its databases, model volumes, proxy or domains.
 The development service names intentionally omit global `container_name` values.
 
-The Next app, Python API, Dagster and R model runtime still run locally, so
-local code changes work normally. Dagster's existing local SQLite history and
+The Next app, Python API, worker and R model runtime still run locally, so
+local code changes work normally. The worker's existing local state and
 the local model/climate files stay on the Mac. CHART core does not require the
 separate Payload chart repository.
 
@@ -114,8 +114,8 @@ docker compose -f infra/remote-dev/docker-compose.yml -p chart-dev config --quie
 ### Monthly dashboard checks after restoring data
 
 A successful database restore does not imply climate results have been generated.
-The monthly dashboard prepares missing months through the local Dagster worker.
-Dagster dispatch keys include the request reservation token so retained run history
+The monthly dashboard prepares missing months through the local worker.
+The worker's claims include the request reservation token so retained history
 cannot suppress a new request whose numeric ID was reused after a database restore.
 
 All model-enabled areas need extraction polygons and bounding boxes. If the India

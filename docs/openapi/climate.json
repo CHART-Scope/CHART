@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "CHART API",
-    "description": "\nThe single CHART application API for authentication, geography-scoped planning,\nclimate data preparation, model predictions, setup, users, workspaces, hazards,\nand public solutions.\n\nProtected routes use a Keycloak bearer token and enforce both role and geography\nscope. Prediction submission is durable: HTTP 200 means a completed request was\navailable, while HTTP 202 means Dagster has queued background work. Swagger is\navailable at `/docs` and ReDoc at `/redoc`.\n",
+    "description": "\nThe single CHART application API for authentication, geography-scoped planning,\nclimate data preparation, model predictions, setup, users, workspaces, hazards,\nand public solutions.\n\nProtected routes use a Keycloak bearer token and enforce both role and geography\nscope. Prediction submission is durable: HTTP 200 means a completed request was\navailable, while HTTP 202 means background work has been queued for the worker. Swagger is\navailable at `/docs` and ReDoc at `/redoc`.\n",
     "version": "0.2.0"
   },
   "paths": {
@@ -541,7 +541,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "Requires risk write at the place, resolves the three-month input window, and creates or reuses an idempotent prediction request in Postgres. A 200 response contains an already completed result; a 202 response identifies queued work that Dagster will execute."
+        "description": "Requires risk write at the place, resolves the three-month input window, and creates or reuses an idempotent prediction request in Postgres. A 200 response contains an already completed result; a 202 response identifies queued work that the worker will execute."
       }
     },
     "/climate/what-if": {
