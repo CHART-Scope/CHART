@@ -249,6 +249,20 @@ OPERATION_DOCUMENTATION: dict[
             "200": "The PDF bytes, sent as an attachment under the file name it has in Airtable."
         },
     ),
+    ("get", "/actions/files/{folder}/{name}"): OperationDocumentation(
+        summary="Show a published action's picture or PDF inline",
+        description=(
+            "Returns a thumbnail, picture, PDF preview or PDF that the current "
+            "action feed publishes, read from the images/ or documents/ folder "
+            "beside CHART_ACTIONS_URL and sent inline for the browser to show. "
+            "The feed's files live in a private bucket, so the web app loads them "
+            "through this route instead of their feed URLs. Only file names the "
+            "feed lists are served. Public; no sign-in required."
+        ),
+        success_responses={
+            "200": "The file's bytes with its image or PDF media type, cacheable for an hour, shown inline rather than downloaded."
+        },
+    ),
     ("get", "/live"): OperationDocumentation(
         summary="Check whether the API process is alive",
         description=(

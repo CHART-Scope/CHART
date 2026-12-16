@@ -62,16 +62,10 @@ function degrees(value: number, positive: string, negative: string): string {
   return `${Math.abs(value).toFixed(4)}°${value >= 0 ? positive : negative}`;
 }
 
+/** Only an http(s) URI is a link. An `s3://` URI names an object in a private
+ * bucket: shown as text, since a browser link to it would only ever 403. */
 function artifactHref(uri: string): string | null {
   if (uri.startsWith("https://") || uri.startsWith("http://")) return uri;
-  if (uri.startsWith("s3://")) {
-    const [bucket, ...keyParts] = uri.slice("s3://".length).split("/");
-    if (!bucket || !/^[a-z0-9.-]+$/.test(bucket) || keyParts.length === 0) return null;
-    const encodedKey = keyParts.map(encodeURIComponent).join("/");
-    // The global endpoint routes to the bucket's own region, so no bucket
-    // name or region is hardcoded here.
-    return `https://${bucket}.s3.amazonaws.com/${encodedKey}`;
-  }
   return null;
 }
 

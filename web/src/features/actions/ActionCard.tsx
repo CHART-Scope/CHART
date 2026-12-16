@@ -1,5 +1,6 @@
 import { actionTypeEmoji, type Action } from "./actionCatalog";
 import styles from "./ActionCard.module.css";
+import { fileUrl } from "./fileUrl";
 import { PriorityAreasLine, type PriorityAreas } from "./PriorityAreas";
 import { statusLabels, type ActionStatus } from "./useActionProgress";
 
@@ -23,7 +24,7 @@ export function ActionCard({ action, status, priority, selected, onOpen }: Props
         {action.thumbnail ? (
           <img
             className={styles.thumbImage}
-            src={action.thumbnail.url}
+            src={fileUrl(action.thumbnail.url)}
             alt=""
             loading="lazy"
             decoding="async"

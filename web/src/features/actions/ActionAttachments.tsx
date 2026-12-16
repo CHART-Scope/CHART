@@ -5,11 +5,15 @@ import { Modal } from "@/components/Modal";
 import type { Action } from "@/lib/actionsClient";
 
 import styles from "./ActionPanel.module.css";
+import { fileUrl } from "./fileUrl";
 
 /** A supporting picture or a PDF, shown together as reference attachments. */
 export type Attachment = {
   kind: "image" | "pdf";
+  /** Where the browser loads it from: the API, which reads the feed's copy. */
   url: string;
+  /** The file's name in the feed, used to ask the API for it. */
+  name: string;
   filename: string;
   /** What the tile shows: the picture, or the PDF's first page. */
   preview: string | null;
@@ -19,15 +23,17 @@ export function attachmentsOf(action: Action): Attachment[] {
   return [
     ...action.images.map((image) => ({
       kind: "image" as const,
-      url: image.url,
+      url: fileUrl(image.url),
+      name: image.url.split("/").pop() ?? "",
       filename: image.filename,
-      preview: image.url,
+      preview: fileUrl(image.url),
     })),
     ...action.documents.map((document) => ({
       kind: "pdf" as const,
-      url: document.url,
+      url: fileUrl(document.url),
+      name: document.url.split("/").pop() ?? "",
       filename: document.filename,
-      preview: document.preview_url,
+      preview: document.preview_url ? fileUrl(document.preview_url) : null,
     })),
   ];
 }
@@ -127,6 +133,5 @@ export function ActionAttachments({ attachments, open, onOpen }: Props) {
 
 /** The API serves a published PDF as a download under its own file name. */
 function downloadUrl(attachment: Attachment): string {
-  const name = attachment.url.split("/").pop() ?? "";
-  return `/api/chart/actions/documents/${encodeURIComponent(name)}`;
+  return `/api/chart/actions/documents/${encodeURIComponent(attachment.name)}`;
 }

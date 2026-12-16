@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from chart.shared.db.models import AppGeography
 from chart.shared.db.session import get_session_factory
 
-from .feed import find_document, list_actions, read_document
+from .feed import find_asset, find_document, list_actions, read_asset, read_document
 from .schemas import ActionList
 from .submissions import Proposal, SubmissionError, notify_reviewer, submit_proposal
 
@@ -75,6 +75,47 @@ async def download_document(
                 f"filename*=UTF-8''{quote(filename)}"
             ),
             "Cache-Control": "public, max-age=300",
+        },
+    )
+
+
+ASSET_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".pdf": "application/pdf",
+}
+
+
+@router.get(
+    "/actions/files/{folder}/{name}",
+    response_class=Response,
+    responses={200: {"content": {"image/*": {}, "application/pdf": {}}}},
+)
+async def read_file(
+    folder: Annotated[str, Path(pattern=r"^(images|documents)$")],
+    name: Annotated[
+        str, Path(pattern=r"^[A-Za-z0-9_-]{1,80}\.(png|jpe?g|gif|webp|pdf)$")
+    ],
+) -> Response:
+    """A published action's picture, PDF preview or PDF, shown inline. The
+    feed's files live in a private bucket, so the browser reads them here."""
+
+    if not await run_in_threadpool(find_asset, folder, name):
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
+    try:
+        body = await run_in_threadpool(read_asset, folder, name)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="FILE_UNAVAILABLE") from exc
+    suffix = name[name.rfind(".") :].lower()
+    return Response(
+        body,
+        media_type=ASSET_TYPES[suffix],
+        headers={
+            "Content-Disposition": "inline",
+            "Cache-Control": "public, max-age=3600",
         },
     )
 
