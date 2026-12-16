@@ -12,7 +12,7 @@ COPY providers/ /opt/keycloak/providers/
 COPY themes/chart/ /opt/keycloak/themes/chart/
 RUN /opt/keycloak/bin/kc.sh build
 
-FROM node:22-alpine AS config
+FROM node:25-alpine AS config
 COPY sync-realm.js chart-realm.json /keycloak/
 ENV KEYCLOAK_REALM_FILE=/keycloak/chart-realm.json
 USER node
