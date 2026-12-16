@@ -183,15 +183,38 @@ behind it.
 
 ## Saved plans and recommendations
 
-Use **Configure plan** to create a plan. The outlook is a data view.
-Only the final step in the wizard shows **Save plan**. Existing saved
-views remain accessible from the Planning center within the owner’s
-geography scope.
+Plans are saved from **Configure plan**, never from the data view: the wizard
+saves the outcome, place (with any sub-area) and the observed or projected
+selection under a name. The API resolves the selection and captures the
+estimate itself through the same outlook service the dashboard reads: the
+attributable share with its 95% CI, the odds or risk ratio, the model release
+and the country's official heat season. A plan therefore keeps the modelling it
+was made from after a newer release is published. Observed views from India's
+live monthly model are saved without a figure, with the reason recorded. Plans
+are private to their owner, at most 100 per user, and hidden once their place
+leaves the user's geography scope (`/saved-plans`, see the API reference).
 
-The dashboard and **See all recommended actions** show actions for the
-selected hazard and health outcome. The seasonal columns scroll together
-above the link to the full list. See the [action repository](actions.md)
-for matching rules, responsible departments and reference attachments.
+Saved plans are listed on the **Planning center**, where each reopens its
+dashboard view or its recommendations. The [action repository](actions.md) page
+opened with `?plan=<id>` ranks the repository's actions for the plan:
+
+- The API reads the figure as a **risk level**: _clearly raised_ when the
+  ratio's 95% CI lies above 1, _possibly raised_ when only the central estimate
+  does (or a share is reported without a ratio), _not detected_ otherwise, and
+  _unknown_ without a figure.
+- **Timing**: a projection plans ahead (_before the heat season_); an observed
+  month inside the official season is _during_, up to two months after it
+  _after_, otherwise _before_.
+- The API ranks the actions (rules by default, or a self-hosted classifier)
+  and shows the top three with the reasons they rank.
+
+The insight beside them is a template unless an administrator chose a
+language model; see [Recommendations and AI](recommendations.md). The figure
+and the ranking never depend on it.
+
+The dashboard's **Recommended actions** and **See all recommended actions**
+show the actions tagged with the selected hazard and health outcome. The
+seasonal columns scroll inside their box, above the link to the full list.
 
 ## Configure plan
 

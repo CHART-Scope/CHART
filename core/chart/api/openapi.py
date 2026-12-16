@@ -211,8 +211,19 @@ OPERATION_DOCUMENTATION: dict[
     ),
     ("post", "/actions/submissions"): OperationDocumentation(
         summary="Suggest an action for review",
-        description="Accepts a public proposal into the private Airtable review queue. Only a reviewer can publish it.",
-        success_responses={"201": "The proposal is pending review."},
+        description=(
+            "Accepts a public proposal (title, description and supporting "
+            "evidence) into the private Airtable review queue with status "
+            "Pending review. Nothing is published by this call: only a reviewer "
+            "can tag and publish it, and pending rows never enter the public feed. "
+            "Disabled (503) unless the installation configures a submission token."
+        ),
+        success_responses={
+            "201": (
+                "Airtable confirmed the pending record; the proposal awaits a "
+                "reviewer and is not yet published."
+            )
+        },
     ),
     ("get", "/actions"): OperationDocumentation(
         summary="List published recommended actions",
