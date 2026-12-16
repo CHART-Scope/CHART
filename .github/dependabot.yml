@@ -1,16 +1,26 @@
 # Weekly update pull requests for every package manifest in the repository.
 # Minor and patch updates are grouped so a week's updates arrive as one PR
-# per ecosystem; majors come on their own. Security updates are separate and
-# arrive as soon as an advisory is published.
+# per ecosystem. Major versions, runtime base-image majors and the Python
+# formatter and linter versions are taken deliberately, not from the weekly
+# batch, because each changes behaviour or formatting across the codebase.
+# Security updates are separate and arrive as soon as an advisory is
+# published, whatever the version jump.
 version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
       interval: "weekly"
+    open-pull-requests-limit: 5
     groups:
       npm-minor-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Platform binaries that follow rollup's own version; bumping one alone
+      # breaks `npm ci`.
+      - dependency-name: "@rollup/rollup-*"
     commit-message:
       prefix: "chore(deps)"
 
@@ -23,9 +33,18 @@ updates:
       - "/pipelines/seasonal_c3s"
     schedule:
       interval: "weekly"
+    open-pull-requests-limit: 5
     groups:
       python-minor-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Pinned tooling: a new black, ruff or mypy reformats or re-lints the
+      # whole tree, so it is bumped on its own with the resulting changes.
+      - dependency-name: "black"
+      - dependency-name: "ruff"
+      - dependency-name: "mypy"
     commit-message:
       prefix: "chore(deps)"
 
@@ -33,6 +52,10 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ["*"]
     commit-message:
       prefix: "chore(deps)"
 
@@ -45,6 +68,11 @@ updates:
       - "/pipelines/models"
     schedule:
       interval: "weekly"
+    open-pull-requests-limit: 5
+    ignore:
+      # Runtime majors (Python 3.11, Node 22 LTS, PostGIS 16) move on purpose.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "chore(deps)"
 
@@ -52,5 +80,8 @@ updates:
     directory: "/infra/aws/terraform"
     schedule:
       interval: "weekly"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "chore(deps)"
