@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 
-import { RISK_BANDS } from "@/features/dashboard/SpatialRiskMap";
 import { fetchRiskMap, type MapResponse } from "@/lib/dashboardClient";
 import { fetchHeatOutlookMap } from "@/lib/heatOutlookClient";
 
@@ -10,9 +9,8 @@ import styles from "./PriorityAreas.module.css";
 
 /** Shares at or above this are "elevated" (the map's 5–10% band and up). */
 const ELEVATED_PERCENT = 5;
-const SHOWN_DOTS = 7;
 
-export type PriorityArea = { name: string; percent: number; fill: string };
+export type PriorityArea = { name: string };
 export type PriorityAreas = { areas: PriorityArea[]; levelLabel: string };
 
 const cache = new Map<string, PriorityAreas>();
@@ -55,16 +53,13 @@ function priorityFrom(map: MapResponse): PriorityAreas {
     .map((area) => ({
       // "Bhopal Division" reads as "Bhopal", as on the dashboard.
       name: area.name.replace(new RegExp(`\\s+${area.level}$`, "i"), ""),
-      percent: area.value_percent as number,
-      fill: RISK_BANDS.find((band) => (area.value_percent as number) < band.upper)!
-        .fill,
     }));
   const level = map.areas[0]?.level ?? "area";
   return { areas, levelLabel: level };
 }
 
 /**
- * "● ● ● Sheopur, Satna +5 more districts at elevated risk" (list) or, on a
+ * "Sheopur, Satna +5 more districts at elevated risk" (list) or, on a
  * Gantt card, the same under a "Priority districts" heading.
  */
 export function PriorityAreasLine({
@@ -92,18 +87,7 @@ export function PriorityAreasLine({
       {variant === "gantt" ? (
         <span className={styles.heading}>Priority {plural}</span>
       ) : null}
-      <span className={styles.line}>
-        {areas.slice(0, SHOWN_DOTS).map((area) => (
-          <span
-            key={area.name}
-            className={styles.dot}
-            style={{ background: area.fill }}
-            title={`${area.name}: ${area.percent.toFixed(1)}%`}
-            aria-hidden="true"
-          />
-        ))}
-        <span className={styles.names}>{text}</span>
-      </span>
+      <span className={styles.line}>{text}</span>
     </span>
   );
 }

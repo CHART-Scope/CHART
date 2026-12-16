@@ -115,7 +115,11 @@ How today's roles map across:
 | `public_viewer`                                                        | Viewer                                                         |
 
 Signed-out visitors (with `CHART_PUBLIC_READ`) keep a built-in principal that
-has `read` on `risk` and `actions` only.
+has `read` on `risk`, `actions` and `seasons` only. VRA requires sign-in even
+on open installations. Phase 1 combines confidential and public inputs.
+Assessment results require VRA read access for the geography and its map
+frame. VRA responses bypass the read cache and use private, no-store headers.
+Purge any older cached VRA responses at deployment.
 
 ### Departments as scope
 

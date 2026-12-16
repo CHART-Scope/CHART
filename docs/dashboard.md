@@ -66,8 +66,7 @@ and the map's shading, not the place, question or columns.
   Explore shows: up to six months ahead, shown as one row of month chips
   with the year written on the first month and on January (no year
   dropdown). It is loaded only when the tab opens, and a place without a
-  saved forecast says so. Forecasts cannot be saved to a plan yet, so
-  **Save plan** is disabled on this tab.
+  saved forecast says so. Start a plan with **Configure plan**.
 - **Projected** — three rows: **Time horizon** (the window lengths, e.g.
   10 or 20 years, when the release publishes several — picking one opens its
   first future period, named in the sentence; otherwise the periods
@@ -184,34 +183,15 @@ behind it.
 
 ## Saved plans and recommendations
 
-**Save plan** on the outlook card saves the outcome, place (with any sub-area)
-and the observed or projected selection under a name. The API resolves the
-selection and captures the estimate itself through the same outlook service
-the card reads: the attributable share with its 95% CI, the odds or risk ratio,
-the model release and the country's official heat season. A plan therefore
-keeps the modelling it was made from after a newer release is published.
-Observed views from India's live monthly model are saved without a figure, with
-the reason recorded. Plans are private to their owner, at most 100 per user,
-and hidden once their place leaves the user's geography scope
-(`/saved-plans`, see the API reference).
+Use **Configure plan** to create a plan. The outlook is a data view.
+Only the final step in the wizard shows **Save plan**. Existing saved
+views remain accessible from the Planning center within the owner’s
+geography scope.
 
-Saved plans are listed on the **Planning center**, where each reopens its dashboard
-view or its recommendations. The [action repository](actions.md) page opened
-with `?plan=<id>` ranks the repository's actions for the plan:
-
-- The API reads the figure as a **risk level**: _clearly raised_ when the
-  ratio's 95% CI lies above 1, _possibly raised_ when only the central estimate
-  does (or a share is reported without a ratio), _not detected_ otherwise, and
-  _unknown_ without a figure.
-- **Timing**: a projection plans ahead (_before the heat season_); an observed
-  month inside the official season is _during_, up to two months after it
-  _after_, otherwise _before_.
-- The API ranks the actions (rules by default, or a self-hosted classifier)
-  and shows the top three with the reasons they rank.
-
-The insight beside them is a template unless an administrator chose a
-language model; see [Recommendations and AI](recommendations.md). The figure
-and the ranking never depend on it.
+The dashboard and **See all recommended actions** show actions for the
+selected hazard and health outcome. The seasonal columns scroll together
+above the link to the full list. See the [action repository](actions.md)
+for matching rules, responsible departments and reference attachments.
 
 ## Configure plan
 

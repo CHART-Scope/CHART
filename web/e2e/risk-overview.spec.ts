@@ -136,8 +136,8 @@ test("the three tabs swap figures and map in place; the forecast follows its mon
   ]);
   await expect(outlook.getByRole("combobox", { name: "Year" })).toHaveCount(0);
   await expect(outlook.getByText("Outside forecast window")).toHaveCount(0);
-  // Saved plans hold observed or projected views only.
-  await expect(outlook.getByRole("button", { name: "Save plan" })).toBeDisabled();
+  // The dashboard shows data, not a plan: plans are saved from Configure plan.
+  await expect(page.getByRole("button", { name: "Save plan" })).toHaveCount(0);
   // Same panel, same columns: the map is not remounted or moved sideways.
   await expect(outlook.locator("#heat-outlook-title")).toContainText("Kajiado County");
   await expect(map).toHaveCount(1);

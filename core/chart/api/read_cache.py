@@ -1,6 +1,6 @@
 """Cache published reads once per data version, and let browsers keep them.
 
-The map and estimate reads (``/heat-outlook``, ``/vra`` reads, ``/geographies``)
+The map and estimate reads (``/heat-outlook``, ``/geographies``)
 are pure functions of stored data, yet each request rebuilt them - map
 geometry included - every time. This middleware:
 
@@ -33,7 +33,7 @@ from starlette.responses import Response
 
 from chart.access.principal import access_mark
 
-CACHED_PREFIXES = ("/heat-outlook/", "/vra/", "/geographies")
+CACHED_PREFIXES = ("/heat-outlook/", "/geographies")
 #: Never cached: per-user or administrative reads.
 EXCLUDED_PARTS = ("/coverage", "/template", "/runs", "/values")
 MAX_ENTRIES = 600
@@ -77,7 +77,6 @@ def data_version() -> str:
         ActiveModelAssignment,
         ClimateRun,
         PredictionResult,
-        VraRun,
     )
     from chart.shared.db.session import get_session_factory
 
@@ -88,7 +87,6 @@ def data_version() -> str:
                 session.scalar(select(func.max(PredictionResult.id))),
                 session.scalar(select(func.max(PredictionResult.computed_at))),
                 session.scalar(select(func.max(ActiveModelAssignment.activated_at))),
-                session.scalar(select(func.max(VraRun.id))),
             ]
     except Exception:  # noqa: BLE001 - no version means no caching, never an error
         return ""
@@ -108,6 +106,12 @@ def _cacheable(request: Request) -> bool:
 
 class ReadCacheMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint):
+        # Phase 1 assessments combine public and confidential inputs. Recheck
+        # identity and scope on every request, including conditional reads.
+        if request.url.path.startswith("/vra/"):
+            response = await call_next(request)
+            response.headers["Cache-Control"] = "private, no-store"
+            return response
         # Opt-in per deployment: the key trusts the Authorization header to
         # tell callers apart, which holds where tokens are verified (the
         # deployed API), not where a test swaps users behind one header.

@@ -3,7 +3,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { Button } from "@/components/Button";
 import { Icon, type IconName } from "@/components/Icon";
 import { IconArray } from "@/components/IconArray";
 import { PrecisionBadge } from "@/components/PrecisionBadge";
@@ -99,8 +98,6 @@ type Props = {
   onSelectionChange?: (selection: OutlookChoices) => void;
   figure?: IconName;
   onSelectArea?: (geographyId: string, selection: OutlookChoices) => void;
-  /** Offers "Save plan" for the view as currently resolved. */
-  onSavePlan?: (selection: OutlookChoices) => void;
 };
 
 /**
@@ -126,7 +123,6 @@ export function HeatOutlookPanel({
   selection,
   onSelectionChange,
   onSelectArea,
-  onSavePlan,
 }: Props) {
   // Choices are kept per outcome: a different outcome has different windows
   // and periods, while a different area keeps them for comparison.
@@ -341,24 +337,6 @@ export function HeatOutlookPanel({
             See more
           </a>
         </p>
-        {/* Saved plans hold observed or projected views only; the button
-        stays put on the forecast so the tabs do not shift the layout. */}
-        {onSavePlan && (
-          <Button
-            variant="secondary"
-            size="sm"
-            leadingIcon={<Icon name="bookmark" size={14} />}
-            disabled={busy || view === "forecast"}
-            title={
-              view === "forecast"
-                ? "Forecasts cannot be saved to a plan yet"
-                : undefined
-            }
-            onClick={() => onSavePlan(resolvedChoices)}
-          >
-            Save plan
-          </Button>
-        )}
       </div>
       <h2 id="heat-outlook-title" className={base.question}>
         What share of{" "}

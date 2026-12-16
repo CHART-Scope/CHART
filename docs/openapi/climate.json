@@ -1161,6 +1161,52 @@
         "description": "Requires a platform admin. Discovers enabled model manifests, verifies and prepares their immutable artifacts, and activates their geography assignments while preserving users, workspaces, and saved planning data. Use this after deploying a new release to an existing installation."
       }
     },
+    "/actions/submissions": {
+      "post": {
+        "tags": [
+          "actions"
+        ],
+        "summary": "Suggest an action for review",
+        "operationId": "submit_action_actions_submissions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proposal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The proposal is pending review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Submit Action Actions Submissions Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Accepts a public proposal into the private Airtable review queue. Only a reviewer can publish it."
+      }
+    },
     "/actions": {
       "get": {
         "tags": [
@@ -3386,7 +3432,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "Returns every indicator in the VRA catalogue with its component (hazard, exposure, sensitivity or adaptive capacity), unit, direction relative to risk (+1 more is worse, -1 more is better), how values arrive (computed, upload, manual or pull) and whether it is scored (included), shown as context, or dropped. Open to any reader."
+        "description": "Returns every indicator in the VRA catalogue with its component (hazard, exposure, sensitivity or adaptive capacity), unit, direction relative to risk (+1 more is worse, -1 more is better), how values arrive (computed, upload, manual or pull) and whether it is scored (included), shown as context, or dropped. Requires sign-in."
       }
     },
     "/vra/{geography_id}/assessment": {
@@ -13920,6 +13966,36 @@
         ],
         "title": "ProjectionScenarioOptionResponse"
       },
+      "Proposal": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 20,
+            "title": "Description"
+          },
+          "evidence": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 5,
+            "title": "Evidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "description",
+          "evidence"
+        ],
+        "title": "Proposal"
+      },
       "ProviderModels": {
         "properties": {
           "provider": {
@@ -15452,6 +15528,11 @@
           "requiresOnboarding": {
             "type": "boolean",
             "title": "Requiresonboarding"
+          },
+          "actionSubmissionsEnabled": {
+            "type": "boolean",
+            "title": "Actionsubmissionsenabled",
+            "default": false
           },
           "phase": {
             "type": "string",

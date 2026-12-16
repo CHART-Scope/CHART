@@ -42,6 +42,8 @@ PNG = base64.b64decode(
 
 
 def make_handler(log: Path, airtable: Path | None, feed: Path | None):
+    submissions: list[dict] = []
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):
             pass
@@ -108,6 +110,8 @@ def make_handler(log: Path, airtable: Path | None, feed: Path | None):
             rows = [] if STATE["airtable_empty"] else fixture.get(table)
             if rows is None:
                 return self._reply(404, {"error": {"type": "TABLE_NOT_FOUND"}})
+            if table == "Generic actions" and not STATE["airtable_empty"]:
+                rows.extend(submissions)
             start = int(urllib.parse.parse_qs(url.query).get("offset", ["0"])[0])
             page = {"records": rows[start : start + PAGE_SIZE]}
             if start + PAGE_SIZE < len(rows):
@@ -117,6 +121,17 @@ def make_handler(log: Path, airtable: Path | None, feed: Path | None):
         def do_POST(self):
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length) or b"{}")
+            if self.path == "/v0/appE2Etest0000001/Generic%20actions":
+                self._record(None)
+                if self.headers.get("Authorization") != f"Bearer {AIRTABLE_TOKEN}":
+                    return self._reply(401, {})
+                with LOCK:
+                    record = {
+                        "id": f"recSubmitted{len(submissions)}",
+                        "fields": body["fields"],
+                    }
+                    submissions.append(record)
+                return self._reply(200, record)
             self._record(body)
             if self.path == "/control":
                 STATE.update(body)

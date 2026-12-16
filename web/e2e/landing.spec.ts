@@ -164,7 +164,13 @@ for (const width of [1440, 390]) {
     await expect(dialog).toHaveCount(0);
 
     const partners = page.getByRole("list", { name: "Partners" });
+    // Alphabetical, left to right.
     await expect(partners.getByRole("link")).toHaveCount(5);
+    expect(
+      await partners
+        .getByRole("link")
+        .evaluateAll((links) => links.map((link) => link.querySelector("img")?.alt)),
+    ).toEqual(["AMP Health", "Amref Health Africa", "CEEW", "PATH", "SCOPE Impact"]);
     for (const [name, href] of [
       ["Amref Health Africa", "https://amref.org/"],
       ["AMP Health", "https://amphealth.org/"],
@@ -361,3 +367,35 @@ for (const [width, gutter] of [
     });
   });
 }
+
+test("a failed suggestion keeps the fields until review is confirmed", async ({
+  page,
+}) => {
+  const api = await installFakeApi(page);
+  api.on(/^\/api\/setup$/, (route) =>
+    json(route, { requiresOnboarding: false, actionSubmissionsEnabled: true }),
+  );
+  let attempts = 0;
+  api.on(/^\/api\/chart\/actions\/submissions$/, (route) => {
+    attempts++;
+    return attempts === 1
+      ? json(route, {}, 503)
+      : json(route, { status: "pending_review" }, 201);
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Suggest an action" }).click();
+  const dialog = page.getByRole("dialog");
+  const title = dialog.getByLabel("Action title");
+  await expect(title).toHaveCSS("height", "44px");
+  await title.fill("Plant shade trees");
+  await dialog
+    .getByLabel(/What should/)
+    .fill("Plant trees along paths to health centres.");
+  await dialog.getByLabel(/Supporting evidence/).fill("Example field report");
+  const send = dialog.getByRole("button", { name: "Submit for review" });
+  await send.click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(title).toHaveValue("Plant shade trees");
+  await send.click();
+  await expect(dialog.getByRole("status")).toContainText("pending review");
+});
