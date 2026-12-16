@@ -37,7 +37,7 @@ make climate-api
 - Authentication alone does not grant analytical access. Protected planning,
   prediction, workspace, and user routes also enforce role and geography scope.
 - `POST /climate/predict` returns `200` when a completed idempotent request can
-  be returned immediately. It returns `202` when Dagster has queued new work;
+  be returned immediately. It returns `202` when new work has been queued for the worker;
   poll the response's status URL until the request completes or fails.
 - `422` means a path, query, or request-body value did not satisfy the published
   schema. Endpoint-specific authorization, availability, and conflict responses

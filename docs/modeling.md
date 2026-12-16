@@ -614,19 +614,19 @@ list and a curl example live in
 ## How CHART uses the model
 
 The direct R service is the deterministic scorer. CHART connects it to prepared
-climate data through the Python API and Dagster:
+climate data through the Python API and the worker:
 
 ```mermaid
 flowchart LR
     ERA5["ERA5 monthly temperature"] --> DB["Postgres climate facts"]
     DB --> Request["Authenticated prediction request"]
-    Request --> Dagster["Dagster background run"]
-    Dagster --> Scorer["R DLNM scorer"]
+    Request --> Worker["Worker background run"]
+    Worker --> Scorer["R DLNM scorer"]
     Scorer --> Result["Stored odds ratio and interval"]
 ```
 
 The Python API accepts the planning request, enforces role and geography
-access, and stores durable request status. Dagster obtains the required climate
+access, and stores durable request status. The worker obtains the required climate
 window and calls the R service. See [Climate API](climate-api.md) for the
 authenticated request and polling contract.
 

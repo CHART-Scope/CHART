@@ -23,22 +23,21 @@ engineering practices, not a fixed product roadmap.
 
 CHART is a monorepo;
 
-| Path           | Responsibility                                                                        |
-| -------------- | ------------------------------------------------------------------------------------- |
-| web/           | Next/React UI and typed API clients                                                   |
-| core/          | Python/FastAPI API, business logic, analytical engine, database models and migrations |
-| orchestration/ | Dagster orchestration and background execution                                        |
-| pipelines/     | Data adapters, processing, model runtimes                                             |
-| infra/         | Development and deployment infrastructure                                             |
-| docs/          | Maintained project documentation                                                      |
-| e2e/           | End-to-end tests and shared test support                                              |
-| outputs/e2e/   | Generated test reports and evidence                                                   |
+| Path         | Responsibility                                                                        |
+| ------------ | ------------------------------------------------------------------------------------- |
+| web/         | Next/React UI and typed API clients                                                   |
+| core/        | Python/FastAPI API, business logic, analytical engine, database models and migrations |
+| pipelines/   | Data adapters, processing, model runtimes                                             |
+| infra/       | Development and deployment infrastructure                                             |
+| docs/        | Maintained project documentation                                                      |
+| e2e/         | End-to-end tests and shared test support                                              |
+| outputs/e2e/ | Generated test reports and evidence                                                   |
 
 - Keep routes thin and business logic in services. Next route handlers may
   proxy browser/session requests; Python owns application workflows,
   authorization, and database access.
-- Keep analytical computation independent of FastAPI and Dagster.
-  Orchestration should call services through thin wrappers.
+- Keep analytical computation independent of FastAPI and the worker.
+  Background jobs (`core/chart/jobs`) call services through thin wrappers.
 - Follow existing conventions where they fit. Create focused modules as
   capabilities grow; avoid duplicate implementations and unnecessary services.
 - Use the current SQLAlchemy/Alembic and PostgreSQL/PostGIS setup. Commit

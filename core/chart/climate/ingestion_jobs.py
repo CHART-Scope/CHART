@@ -232,9 +232,12 @@ def create_job(
 def claim_job(
     session: Session, job_id: int, *, dagster_run_id: str
 ) -> ClimateIngestionJob | None:
-    """Move a queued job to running. Returns None if it is not ours to take."""
+    """Move a queued job to running. Returns None if it is not ours to take:
+    finished jobs, and running jobs another worker already owns."""
     job = session.get(ClimateIngestionJob, job_id, with_for_update=True)
     if job is None or job.status not in ("queued", "running"):
+        return None
+    if job.status == "running" and job.dagster_run_id not in (None, dagster_run_id):
         return None
     job.status = "running"
     job.stage = "downloading"

@@ -7,19 +7,18 @@ ifeq ($(filter $(CHART_SERVICES),local remote),)
 $(error CHART_SERVICES must be local or remote)
 endif
 
-.PHONY: all help install run verify python-check local-setup check-docker postgres services mail postgres-wait migrate dev climate-venv climate-materialize climate-api climate-api-run climate-openapi docs-install docs-prepare docs-serve docs-build docs-stop identity identity-db identity-wait web web-build web-start web-typecheck web-storybook web-storybook-build e2e e2e-orchestration e2e-core e2e-web identity-sync identity-test identity-restart identity-reset identity-down actions-publish actions-snapshot format format-check era5-fixture climate-install climate-migrate climate-db-migrate dagster-dev dagster-run dagster-run-fixture lbw-check lbw-run wait-for-lbw bootstrap-token install-hooks
+.PHONY: all help install run verify python-check local-setup check-docker postgres services mail postgres-wait migrate dev climate-venv climate-api climate-api-run climate-openapi docs-install docs-prepare docs-serve docs-build docs-stop identity identity-db identity-wait web web-build web-start web-typecheck web-storybook web-storybook-build e2e e2e-jobs e2e-core e2e-web identity-sync identity-test identity-restart identity-reset identity-down actions-publish actions-snapshot format format-check era5-fixture climate-install climate-migrate climate-db-migrate worker-run lbw-check lbw-run wait-for-lbw bootstrap-token install-hooks
 
 help:
 	@printf "\nQuick start (climate pipeline)\n"
 	@printf "  make migrate        Start Postgres and run the Python migrations\n"
-	@printf "  make dev            Dagster UI on :3002 using live climate sources\n"
-	@printf "  make dagster-run-fixture  Dagster with clearly labelled sample data\n"
-	@printf "  make climate-materialize  Materialise one geography partition (PRESET=…)\n"
+	@printf "  make dev            Background worker: predictions, climate pulls, forecasts\n"
+	@printf "  make worker-run     The worker alone (CLIMATE_USE_FIXTURE=1 for sample data)\n"
 	@printf "  make climate-api        Python climate predict API on :3210\n"
 	@printf "  make climate-openapi    Export docs/openapi/climate.json\n"
 	@printf "  make docs-serve         MkDocs site on :8001 (DOCS_PORT=… to override)\n\n"
 	@printf "CHART app\n"
-	@printf "  make run            Run Next, Python, Dagster, and the R prediction model\n"
+	@printf "  make run            Run Next, Python, the worker, and the R prediction model\n"
 	@printf "  make web            Run the canonical CHART web app on :3100\n"
 	@printf "  make verify         Run API tests, typechecks, builds, and formatting check\n"
 	@printf "  make e2e            Run E2E suites; reports land in outputs/e2e/\n"
@@ -38,9 +37,9 @@ help:
 	@printf "  make identity-reset CONFIRM=1  Reset local Keycloak data and seed it\n"
 	@printf "  make migrate        Apply all CHART database migrations\n"
 	@printf "  make format-check   Check formatting\n\n"
-	@printf "Climate / orchestration\n"
+	@printf "Climate / background work\n"
 	@printf "  make lbw-run            Run the R prediction model on :8000\n"
-	@printf "  make era5-fixture       Write MVP fixture CSV to data/climate (no Dagster)\n"
+	@printf "  make era5-fixture       Write MVP fixture CSV to data/climate\n"
 	@printf "  make climate-migrate    Run Alembic for climate spine tables\n"
 	@printf "  make climate-backfill COUNTRY=IN YEARS=2  Load observed climate history\n"
 	@printf "  make climate-verify COUNTRY=IN YEARS=2    List places missing months\n\n"
@@ -51,15 +50,15 @@ help:
 all: local-setup verify
 
 run: local-setup climate-install lbw-check
-	$(MAKE) -j4 lbw-run climate-api-run dagster-run web
+	$(MAKE) -j4 lbw-run climate-api-run worker-run web
 
 verify: climate-install identity-test python-check web-typecheck web-build format-check
-	$(VENV_PYTHON) -m pytest core/tests orchestration/tests pipelines/boundaries/tests pipelines/era5_heat/tests pipelines/seasonal_c3s/tests pipelines/isimip_projection/tests -q
+	$(VENV_PYTHON) -m pytest core/tests pipelines/boundaries/tests pipelines/era5_heat/tests pipelines/seasonal_c3s/tests pipelines/isimip_projection/tests -q
 
 python-check:
-	$(VENV_PYTHON) -m ruff check core orchestration pipelines/boundaries pipelines/era5_heat/src pipelines/era5_heat/tests pipelines/seasonal_c3s pipelines/isimip_projection
-	$(VENV_PYTHON) -m black --check core orchestration pipelines/boundaries pipelines/seasonal_c3s pipelines/isimip_projection pipelines/era5_heat/src/era5_heat/__init__.py pipelines/era5_heat/src/era5_heat/aggregate.py pipelines/era5_heat/tests/test_aggregate.py
-	$(VENV_PYTHON) -m mypy core/chart orchestration/src pipelines/boundaries/src pipelines/era5_heat/src pipelines/seasonal_c3s/src pipelines/isimip_projection/src --ignore-missing-imports --no-error-summary
+	$(VENV_PYTHON) -m ruff check core pipelines/boundaries pipelines/era5_heat/src pipelines/era5_heat/tests pipelines/seasonal_c3s pipelines/isimip_projection
+	$(VENV_PYTHON) -m black --check core pipelines/boundaries pipelines/seasonal_c3s pipelines/isimip_projection pipelines/era5_heat/src/era5_heat/__init__.py pipelines/era5_heat/src/era5_heat/aggregate.py pipelines/era5_heat/tests/test_aggregate.py
+	$(VENV_PYTHON) -m mypy core/chart pipelines/boundaries/src pipelines/era5_heat/src pipelines/seasonal_c3s/src pipelines/isimip_projection/src --ignore-missing-imports --no-error-summary
 
 ifeq ($(CHART_SERVICES),remote)
 local-setup: services postgres-wait identity-wait climate-migrate
@@ -169,7 +168,7 @@ WORKBOOK ?= pipelines/vra/data/mp-ceew/ceew_vra_workbook_2026-11-24.xlsx
 vra-load:
 	PYTHONPATH=core $(VENV_PYTHON) -m chart.vra.load $(WORKBOOK)
 
-e2e: e2e-orchestration e2e-core e2e-access e2e-web e2e-era5 e2e-infra e2e-outlook
+e2e: e2e-jobs e2e-core e2e-access e2e-web e2e-era5 e2e-infra e2e-outlook
 
 # The Kenya API through HTTP and a database: the observed scorer against the
 # modeller's R validation cases, and the published outlook. The VRA suite
@@ -187,9 +186,9 @@ e2e-access:
 	mkdir -p outputs/e2e/access
 	$(VENV_PYTHON) -m pytest core/tests/test_access_api.py core/tests/test_workspaces_api.py core/tests/test_auth_api.py core/tests/test_access_migration.py core/tests/test_risk_context_reads.py -q --junitxml=outputs/e2e/access/junit.xml
 
-e2e-orchestration:
-	mkdir -p outputs/e2e/orchestration
-	$(VENV_PYTHON) -m pytest orchestration/tests/test_climate_pull_failures.py orchestration/tests/test_dagster_postgres_driver.py orchestration/tests/test_prediction_job_executor.py orchestration/tests/test_recent_climate_top_up.py -q --junitxml=outputs/e2e/orchestration/junit.xml
+e2e-jobs:
+	mkdir -p outputs/e2e/jobs
+	$(VENV_PYTHON) -m pytest core/tests/test_jobs_prediction.py core/tests/test_jobs_climate_pull.py core/tests/test_jobs_recent_top_up.py -q --junitxml=outputs/e2e/jobs/junit.xml
 
 .PHONY: e2e-outlook
 e2e-outlook:
@@ -303,7 +302,6 @@ SEASONAL_DIR := pipelines/seasonal_c3s
 PROJECTION_DIR := pipelines/isimip_projection
 BOUNDARY_DIR := pipelines/boundaries
 MODEL_DIR := pipelines/models
-ORCH_DIR := orchestration
 CORE_DIR := core
 CLIMATE_OUT := data/climate
 PYTHON ?= python3.11
@@ -314,12 +312,11 @@ DOCS_PORT ?= 8001
 LBW_PORT ?= 8000
 CHART_MODEL_CACHE_DIR ?= $(abspath $(MODEL_DIR))
 LBW_MODEL_CONTROL_TOKEN ?= chart-local-model-control
-DAGSTER_PORT ?= 3002
 CHART_DATABASE_URL ?= postgresql+psycopg://chart:chart@127.0.0.1:5434/chart
 migrate: climate-migrate
 
 dev: climate-migrate
-	$(MAKE) dagster-run
+	$(MAKE) worker-run
 
 lbw-check:
 	@if ! command -v Rscript >/dev/null 2>&1; then \
@@ -347,24 +344,11 @@ lbw-run: lbw-check
 		bash run_registry_api.sh; \
 	fi
 
-dagster-run:
-	@mkdir -p $(ORCH_DIR)/.dagster_home
-	cd $(ORCH_DIR) && DATABASE_URL="$(CHART_DATABASE_URL)" \
+worker-run:
+	DATABASE_URL="$(CHART_DATABASE_URL)" \
 	  INFERENCE_LBW_BASE_URL="$${INFERENCE_LBW_BASE_URL:-http://127.0.0.1:8000}" \
-	  DAGSTER_HOME=$(CURDIR)/$(ORCH_DIR) \
-	  $(VENV_PYTHON) -m dagster dev -p "$(DAGSTER_PORT)" -m chart_pipeline.definitions
-
-dagster-run-fixture:
-	@mkdir -p $(ORCH_DIR)/.dagster_home
-	cd $(ORCH_DIR) && CLIMATE_USE_FIXTURE=1 DATABASE_URL="$(CHART_DATABASE_URL)" \
-	  INFERENCE_LBW_BASE_URL="$${INFERENCE_LBW_BASE_URL:-http://127.0.0.1:8000}" \
-	  DAGSTER_HOME=$(CURDIR)/$(ORCH_DIR) \
-	  $(VENV_PYTHON) -m dagster dev -p "$(DAGSTER_PORT)" -m chart_pipeline.definitions
-
-climate-materialize: climate-migrate
-	cd $(ORCH_DIR) && ERA5_USE_FIXTURE=1 DATABASE_URL="$(CHART_DATABASE_URL)" \
-	  $(VENV_PYTHON) -m dagster asset materialize -m chart_pipeline.definitions \
-	  --select era5_observed_climate --partition "$${PRESET:-madhya-pradesh}"
+	  MODEL_CACHE_DIR="$(CHART_MODEL_CACHE_DIR)" \
+	  $(VENV_PYTHON) -m chart.jobs.worker
 
 era5-fixture: climate-install
 	@mkdir -p "$(CLIMATE_OUT)"
@@ -384,12 +368,12 @@ climate-install: climate-venv
 		$(UV) pip install --python "$(VENV_PYTHON)" \
 			-e '$(CORE_DIR)[dev]' -e '$(ERA5_DIR)[dev]' \
 			-e '$(SEASONAL_DIR)[dev]' -e '$(PROJECTION_DIR)[dev]' \
-			-e '$(BOUNDARY_DIR)[dev]' -e '$(ORCH_DIR)'; \
+			-e '$(BOUNDARY_DIR)[dev]'; \
 	else \
 		$(VENV_PYTHON) -m pip install \
 			-e '$(CORE_DIR)[dev]' -e '$(ERA5_DIR)[dev]' \
 			-e '$(SEASONAL_DIR)[dev]' -e '$(PROJECTION_DIR)[dev]' \
-			-e '$(BOUNDARY_DIR)[dev]' -e '$(ORCH_DIR)'; \
+			-e '$(BOUNDARY_DIR)[dev]'; \
 	fi
 
 climate-api: climate-migrate
@@ -499,7 +483,5 @@ climate-migrate: climate-install postgres-wait
 	  core/scripts/migrate.sh
 
 climate-db-migrate: climate-migrate
-
-dagster-dev: dev
 
 include infra/remote-dev/remote.mk
