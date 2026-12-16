@@ -1,4 +1,4 @@
-FROM node:22-alpine AS dependencies
+FROM node:25-alpine AS dependencies
 
 WORKDIR /app
 
@@ -26,7 +26,7 @@ ENV CHART_PYTHON_API_INTERNAL_URL=$CHART_PYTHON_API_INTERNAL_URL
 COPY web ./web
 RUN npm run build:web
 
-FROM node:22-alpine AS runtime
+FROM node:25-alpine AS runtime
 
 # The server is `node web/server.js`; the npm and yarn CLIs the base image
 # ships are never used at run time and carry most of its known
