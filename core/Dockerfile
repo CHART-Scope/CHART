@@ -1,5 +1,10 @@
 FROM python:3.11-slim
 
+# Debian security updates published since the base image was cut.
+RUN apt-get update \
+  && apt-get -y upgrade \
+  && rm -rf /var/lib/apt/lists/*
+
 ENV DAGSTER_HOME=/opt/dagster/dagster_home
 ENV PIP_NO_CACHE_DIR=1
 ENV PYTHONDONTWRITEBYTECODE=1
@@ -44,8 +49,12 @@ COPY orchestration/pyproject.toml orchestration/pyproject.toml
 COPY orchestration/src orchestration/src
 COPY orchestration/dagster.production.yaml /opt/dagster/dagster_home/dagster.yaml
 
-RUN python -m pip install --upgrade pip \
+# pip is removed once everything is installed: nothing installs packages at
+# run time, and pip's vendored copy of pkg_resources is a known-vulnerable
+# setuptools that would otherwise ship in the image.
+RUN python -m pip install --upgrade pip 'setuptools>=78.1.1' 'wheel>=0.46.2' \
   && python -m pip install './core[bedrock]' ./pipelines/era5_heat ./pipelines/seasonal_c3s ./pipelines/isimip_projection ./pipelines/boundaries ./orchestration \
+  && python -m pip uninstall -y pip \
   && mkdir -p /opt/dagster/storage
 
 WORKDIR /app/core
