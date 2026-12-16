@@ -67,3 +67,19 @@ export async function listActions(
   if (!response.ok) throw new Error("Recommended actions could not be loaded.");
   return (await response.json()) as ActionList;
 }
+
+export async function submitProposal(proposal: {
+  title: string;
+  description: string;
+  evidence: string;
+}) {
+  const response = await authFetch("/api/chart/actions/submissions", {
+    method: "POST",
+    auth: false,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(proposal),
+  });
+  if (response.status !== 201 || (await response.json()).status !== "pending_review") {
+    throw new Error("Action submission unconfirmed.");
+  }
+}

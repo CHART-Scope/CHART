@@ -251,7 +251,7 @@ def test_a_published_pdf_downloads_under_its_own_name():
 
 
 @contextmanager
-def api_process(feed_url: str) -> Iterator[str]:
+def api_process(feed_url: str, **settings: str) -> Iterator[str]:
     """A fresh API on its own port reading the action feed at ``feed_url``."""
 
     with socket.socket() as sock:
@@ -261,6 +261,7 @@ def api_process(feed_url: str) -> Iterator[str]:
         **os.environ,
         "CHART_ACTIONS_URL": feed_url,
         "CHART_ACTIONS_TIMEOUT_SECONDS": "2",
+        **settings,
     }
     api = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "chart.api.app:app", "--port", str(port)],
@@ -281,3 +282,78 @@ def api_process(feed_url: str) -> Iterator[str]:
     finally:
         api.terminate()
         api.wait(timeout=15)
+
+
+def test_public_read_never_opens_vra_or_disabled_intake():
+    with api_process(
+        "", CHART_PUBLIC_READ="true", CHART_READ_CACHE="1", CHART_SUBMISSION_TOKEN=""
+    ) as url:
+        for suffix in (
+            "indicators",
+            "geo-in/map",
+            "geo-in/assessment",
+            "geo-in/matrix",
+            "geo-in/areas/geo-in-mp",
+        ):
+            response = httpx.get(f"{url}/vra/{suffix}")
+            assert response.status_code == 401
+            assert "no-store" in response.headers["cache-control"]
+        assert httpx.get(url + "/actions").status_code == 200
+        proposal = {
+            "title": "Shade paths",
+            "description": "Shade paths leading to clinics.",
+            "evidence": "Example report",
+        }
+        assert (
+            httpx.post(url + "/actions/submissions", json=proposal).status_code == 503
+        )
+
+
+def test_proposal_is_private_until_review(client, tmp_path):
+    proposal = {
+        "title": "Shade clinic paths",
+        "description": "Plant trees along the approach to every clinic.",
+        "evidence": "Synthetic review note",
+    }
+    for invalid in (
+        {"status": "Published"},
+        {"title": "   "},
+        {"description": "Too short"},
+    ):
+        assert (
+            client.post(
+                "/actions/submissions", json={**proposal, **invalid}
+            ).status_code
+            == 422
+        )
+    response = client.post("/actions/submissions", json=proposal)
+    assert response.status_code == 201
+    assert response.json() == {"status": "pending_review"}
+    base = os.environ["CHART_E2E_AI_STUB"] + "/v0/appE2Etest0000001/Generic%20actions"
+    params = {}
+    rows = []
+    while True:
+        page = httpx.get(
+            base,
+            params=params,
+            headers={"Authorization": "Bearer " + STUB_AIRTABLE["AIRTABLE_TOKEN"]},
+        ).json()
+        rows.extend(
+            row["fields"]
+            for row in page["records"]
+            if row["fields"]["Title"] == proposal["title"]
+        )
+        if "offset" not in page:
+            break
+        params = {"offset": page["offset"]}
+    assert rows == [
+        {
+            "Title": proposal["title"],
+            "Description and key steps": proposal["description"],
+            "Note to reviewers": proposal["evidence"],
+            "Status": "Pending review",
+        }
+    ]
+    assert publish(tmp_path).returncode == 0
+    output = (tmp_path / "actions.json").read_text()
+    assert proposal["title"] not in output and proposal["evidence"] not in output

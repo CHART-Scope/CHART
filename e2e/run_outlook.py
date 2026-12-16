@@ -73,8 +73,8 @@ def main() -> int:
     }
     with tempfile.TemporaryDirectory(prefix="chart-outlook-e2e-") as temp:
         temp_path = Path(temp)
-        db_port, identity_port, api_port, web_port, ai_port, mail_port = [
-            free_port() for _ in range(6)
+        db_port, identity_port, api_port, web_port, ai_port, mail_port, smtp_port = [
+            free_port() for _ in range(7)
         ]
         ai_stub = f"http://127.0.0.1:{ai_port}"
         # CHART's Keycloak image serves under /identity, as in production.
@@ -158,6 +158,16 @@ def main() -> int:
             "CHART_API_INTERNAL_URL": f"http://127.0.0.1:{api_port}",
             # Actions: the stand-in plays Airtable and the public S3 feed; the
             # feed is re-read on every request so outages show at once.
+            "CHART_ACTION_REVIEW_EMAIL": "reviewers@example.invalid",
+            "SMTP_HOST": "127.0.0.1",
+            "SMTP_PORT": str(smtp_port),
+            "SMTP_SECURITY": "none",
+            "SMTP_FROM": "no-reply@chart-e2e.invalid",
+            "SMTP_USERNAME": "",
+            "SMTP_PASSWORD": "",
+            "CHART_SUBMISSION_TOKEN": "e2e-airtable-token",
+            "AIRTABLE_API_URL": ai_stub,
+            "AIRTABLE_BASE_ID": "appE2Etest0000001",
             "CHART_ACTIONS_URL": ai_stub + "/v1/actions.json",
             "CHART_ACTIONS_CACHE_SECONDS": "0",
             "CHART_E2E_ACTIONS_FEED": str(evidence / "actions-feed"),
@@ -222,6 +232,8 @@ def main() -> int:
                     [
                         "-p",
                         f"127.0.0.1:{mail_port}:8025",
+                        "-p",
+                        f"127.0.0.1:{smtp_port}:1025",
                         "axllent/mailpit:v1.30.0",
                     ],
                 ),

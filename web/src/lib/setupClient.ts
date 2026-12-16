@@ -11,6 +11,7 @@ export type { SetupSector };
 export type SetupStatus = {
   completed: boolean;
   requiresOnboarding: boolean;
+  actionSubmissionsEnabled?: boolean;
   countryCode?: string;
   countryName?: string;
   rootGeographyId?: string;

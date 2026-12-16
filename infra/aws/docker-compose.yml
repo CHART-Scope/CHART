@@ -254,6 +254,15 @@ services:
     environment:
       <<: *python-environment
       HOST: 0.0.0.0
+      CHART_ACTION_REVIEW_EMAIL: ${CHART_ACTION_REVIEW_EMAIL:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      CHART_SUBMISSION_TOKEN: ${CHART_SUBMISSION_TOKEN:-}
+      AIRTABLE_BASE_ID: ${AIRTABLE_BASE_ID:-}
       PORT: "3210"
     volumes:
       - chart-lbw-model:/models

@@ -209,6 +209,22 @@ OPERATION_DOCUMENTATION: dict[
             "200": "The reset setup state ready for an authorized recovery workflow."
         },
     ),
+    ("post", "/actions/submissions"): OperationDocumentation(
+        summary="Suggest an action for review",
+        description=(
+            "Accepts a public proposal (title, description and supporting "
+            "evidence) into the private Airtable review queue with status "
+            "Pending review. Nothing is published by this call: only a reviewer "
+            "can tag and publish it, and pending rows never enter the public feed. "
+            "Disabled (503) unless the installation configures a submission token."
+        ),
+        success_responses={
+            "201": (
+                "Airtable confirmed the pending record; the proposal awaits a "
+                "reviewer and is not yet published."
+            )
+        },
+    ),
     ("get", "/actions"): OperationDocumentation(
         summary="List published recommended actions",
         description=(
@@ -536,7 +552,7 @@ OPERATION_DOCUMENTATION: dict[
             "(hazard, exposure, sensitivity or adaptive capacity), unit, direction "
             "relative to risk (+1 more is worse, -1 more is better), how values "
             "arrive (computed, upload, manual or pull) and whether it is scored "
-            "(included), shown as context, or dropped. Open to any reader."
+            "(included), shown as context, or dropped. Requires sign-in."
         ),
         success_responses={
             "200": (

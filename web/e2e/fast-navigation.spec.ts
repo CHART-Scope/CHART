@@ -7,6 +7,7 @@ import {
   json,
   type FakeApi,
 } from "./support/fakeApi";
+import { meAs } from "./support/access";
 import { installKenya } from "./support/kenya";
 
 // Moving around the signed-in app reuses what it already has. A new place
@@ -284,12 +285,10 @@ test("another user signing in on the tab never sees the last user's reads", asyn
   // Same tab, a different account; hold its reads to see what is drawn first.
   // A later page.route wins over the fake API's own /auth/me.
   await page.route("**/api/chart/auth/me", (route) =>
-    json(route, {
-      userId: "someone-else",
-      username: "other",
-      roles: ["health_planning_lead"],
-      geographyScopes: ["/kenya"],
-    }),
+    json(
+      route,
+      meAs({ userId: "someone-else", username: "other", places: ["/kenya"] }),
+    ),
   );
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));

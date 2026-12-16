@@ -66,8 +66,7 @@ and the map's shading, not the place, question or columns.
   Explore shows: up to six months ahead, shown as one row of month chips
   with the year written on the first month and on January (no year
   dropdown). It is loaded only when the tab opens, and a place without a
-  saved forecast says so. Forecasts cannot be saved to a plan yet, so
-  **Save plan** is disabled on this tab.
+  saved forecast says so. Start a plan with **Configure plan**.
 - **Projected** — three rows: **Time horizon** (the window lengths, e.g.
   10 or 20 years, when the release publishes several — picking one opens its
   first future period, named in the sentence; otherwise the periods
@@ -184,20 +183,20 @@ behind it.
 
 ## Saved plans and recommendations
 
-**Save plan** on the outlook card saves the outcome, place (with any sub-area)
-and the observed or projected selection under a name. The API resolves the
-selection and captures the estimate itself through the same outlook service
-the card reads: the attributable share with its 95% CI, the odds or risk ratio,
-the model release and the country's official heat season. A plan therefore
-keeps the modelling it was made from after a newer release is published.
-Observed views from India's live monthly model are saved without a figure, with
-the reason recorded. Plans are private to their owner, at most 100 per user,
-and hidden once their place leaves the user's geography scope
-(`/saved-plans`, see the API reference).
+Plans are saved from **Configure plan**, never from the data view: the wizard
+saves the outcome, place (with any sub-area) and the observed or projected
+selection under a name. The API resolves the selection and captures the
+estimate itself through the same outlook service the dashboard reads: the
+attributable share with its 95% CI, the odds or risk ratio, the model release
+and the country's official heat season. A plan therefore keeps the modelling it
+was made from after a newer release is published. Observed views from India's
+live monthly model are saved without a figure, with the reason recorded. Plans
+are private to their owner, at most 100 per user, and hidden once their place
+leaves the user's geography scope (`/saved-plans`, see the API reference).
 
-Saved plans are listed on the **Planning center**, where each reopens its dashboard
-view or its recommendations. The [action repository](actions.md) page opened
-with `?plan=<id>` ranks the repository's actions for the plan:
+Saved plans are listed on the **Planning center**, where each reopens its
+dashboard view or its recommendations. The [action repository](actions.md) page
+opened with `?plan=<id>` ranks the repository's actions for the plan:
 
 - The API reads the figure as a **risk level**: _clearly raised_ when the
   ratio's 95% CI lies above 1, _possibly raised_ when only the central estimate
@@ -212,6 +211,10 @@ with `?plan=<id>` ranks the repository's actions for the plan:
 The insight beside them is a template unless an administrator chose a
 language model; see [Recommendations and AI](recommendations.md). The figure
 and the ranking never depend on it.
+
+The dashboard's **Recommended actions** and **See all recommended actions**
+show the actions tagged with the selected hazard and health outcome. The
+seasonal columns scroll inside their box, above the link to the full list.
 
 ## Configure plan
 

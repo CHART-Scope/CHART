@@ -88,7 +88,7 @@ for (const device of DEVICES) {
     } else {
       expect(panel.x + panel.width).toBeLessThanOrEqual(map.x + 1);
     }
-    const act = page.getByRole("button", { name: "See actions" });
+    const act = page.getByRole("link", { name: /Plan for/ });
     await act.scrollIntoViewIfNeeded();
     await expect(act).toBeInViewport();
 

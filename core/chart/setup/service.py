@@ -126,6 +126,9 @@ def get_status(*, session_factory=None) -> SetupStatus:
         return SetupStatus(
             completed=complete,
             requiresOnboarding=not complete,
+            actionSubmissionsEnabled=bool(
+                os.getenv("CHART_SUBMISSION_TOKEN", "").strip()
+            ),
             phase=state.phase if state else "uninitialized",
             countryCode=state.country_code if state else None,
             countryName=state.country_name if state else None,
