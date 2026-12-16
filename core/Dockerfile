@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.15-slim
 
 # Debian security updates published since the base image was cut.
 RUN apt-get update \
