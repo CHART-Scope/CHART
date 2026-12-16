@@ -131,7 +131,7 @@ test("administrator stages and validates a CSV in the upload dialog, then sees r
   const areas = [...new Set(rows.map((row) => row[0]))];
   expect(areas).toHaveLength(10);
   await template.selectOption({ label: "Population density" });
-  await expect(dialog).toContainText("persons/km²");
+  await expect(dialog).toContainText("persons/sq km");
   await expect(dialog.getByRole("table", { name: "Template fields" })).toContainText(
     rows.find((row) => row[2] === "exp.population_density")![10],
   );
@@ -226,7 +226,7 @@ test("administrator stages and validates a CSV in the upload dialog, then sees r
   }
 
   // A chosen indicator cannot silently accept a different indicator's CSV.
-  const invalid = rows.find((row) => row[2] === "sens.elderly_share")!.slice();
+  const invalid = rows.find((row) => row[2] === "sens.young_and_old_share")!.slice();
   invalid[3] = "12";
   invalid[4] = "2026-browser-e2e";
   await template.selectOption({ label: "Population density" });
@@ -279,10 +279,10 @@ test("administrator stages and validates a CSV in the upload dialog, then sees r
 
   const series: Record<string, number[]> = {
     "exp.population_density": [100, 100.5, 200, 300],
-    "sens.elderly_share": [0, 10, 20, 30],
+    "sens.young_and_old_share": [0, 10, 20, 30],
     "haz.flood_events": [0.5, 1.5, 2.5, 3.5],
     "ac.heat_action_plan": [0, 1, 0, 1],
-    "exp.workers_share": [0.003],
+    "exp.agri_workers": [0.003],
   };
   const filled = rows
     .filter((row) => row[2] in series)
@@ -350,23 +350,23 @@ test("administrator stages and validates a CSV in the upload dialog, then sees r
     table.getByRole("columnheader", { name: "Relative score", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText(/its recorded value can still be above zero/),
+    page.getByText(/can still be a recorded value above zero/),
   ).toBeVisible();
   const density = table.getByRole("row", { name: "Population density", exact: true });
   await expect(density.locator('[data-label="Recorded value"]')).toHaveText(
-    "100 persons/km²",
+    "100 persons/sq km",
   );
   await expect(density.locator('[data-label="Relative score"]')).toHaveText("0.00");
-  const elderlyName = rows.find((row) => row[2] === "sens.elderly_share")![8];
+  const elderlyName = rows.find((row) => row[2] === "sens.young_and_old_share")![8];
   const elderly = table.getByRole("row", { name: elderlyName, exact: true });
   await expect(elderly.locator('[data-label="Recorded value"]')).toHaveText(/^0 %/);
   await expect(elderly.locator('[data-label="Relative score"]')).toHaveText("0.00");
-  const workersName = rows.find((row) => row[2] === "exp.workers_share")![8];
+  const workersName = rows.find((row) => row[2] === "exp.agri_workers")![8];
   await expect(
     table
       .getByRole("row", { name: workersName, exact: true })
       .locator('[data-label="Recorded value"]'),
-  ).toHaveText(/^0\.003 %/);
+  ).toHaveText(/^0\.003 persons/);
   await page.getByRole("button", { name: /Show \d+ indicators without data/ }).click();
   const missing = table.locator('tr[data-missing="true"]').first();
   await expect(missing.locator('[data-label="Recorded value"]')).toHaveText("Missing");
@@ -379,7 +379,7 @@ test("administrator stages and validates a CSV in the upload dialog, then sees r
   });
   await page.reload();
   await expect(density.locator('[data-label="Recorded value"]')).toHaveText(
-    "100 persons/km²",
+    "100 persons/sq km",
   );
   await page.goto(`/vulnerability/${frame}?area=${area(areas[1]).geography_id}`);
   await expect(

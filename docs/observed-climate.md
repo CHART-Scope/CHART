@@ -159,8 +159,8 @@ capacity and runbooks):
 make climate-mirror-publish ERA5_CACHE_DIR=<copy of /opt/chart/data/climate/era5-cache>
 ```
 
-The downloader reads `ERA5_MIRROR_URL` (default
-`https://chart-predictive-models.s3.eu-north-1.amazonaws.com/era5-cache`) before
-Copernicus. Mirrored files keep their cache keys and request sidecars, so
-provenance is unchanged. ERA5 is Copernicus data under the Copernicus licence,
-which permits redistribution with attribution.
+The downloader reads `ERA5_MIRROR_URL` (the deployment sets
+`s3://chart-predictive-models/era5-cache`, a private prefix read with the
+instance role) before Copernicus. Mirrored files keep their cache keys and
+request sidecars, so provenance is unchanged. ERA5 is Copernicus data under
+the Copernicus licence, which permits redistribution with attribution.

@@ -5,10 +5,12 @@ import { expect, test, type Page } from "@playwright/test";
 import { EXPLAINER_VIDEO_URL } from "../src/components/ExplainerVideo/source";
 import { installFakeApi, json } from "./support/fakeApi";
 
-// The explainer lives in the public model bucket; the test serves a 3-second cut
-// of the real file at that URL so playback is exercised without the network.
-// Failure modes: an eager 10 MB download, a missing poster, an unreachable
-// bucket, and a dashboard card still showing "Video coming soon".
+// The explainer is served same-origin from the media folder Caddy exposes out
+// of the private model bucket; the test serves a 3-second cut of the real
+// file at that path so playback is exercised without a deployment. Failure
+// modes: an eager 10 MB download, a missing poster, a path nothing serves,
+// a link to the bucket itself, and a dashboard card still showing "Video
+// coming soon".
 const CLIP = readFileSync(new URL("./fixtures/explainer-clip.mp4", import.meta.url));
 
 async function serveVideo(page: Page, status = 200) {
@@ -64,7 +66,27 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("an unreachable bucket leaves the poster and the page intact", async ({
+test("the video is never fetched from a bucket URL", async ({ page }) => {
+  await installFakeApi(page);
+  const bucketRequests: string[] = [];
+  page.on("request", (request) => {
+    if (/amazonaws\.com/.test(request.url())) bucketRequests.push(request.url());
+  });
+  await serveVideo(page);
+  await page.goto("/");
+  const video = page.getByLabel("CHART explainer video");
+  await expect(video.locator("source")).toHaveAttribute(
+    "src",
+    "/model-media/chart-explainer-16x9.mp4",
+  );
+  await video.evaluate((element: HTMLVideoElement) => element.play());
+  await expect
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
+    .toBeGreaterThan(0.2);
+  expect(bucketRequests).toEqual([]);
+});
+
+test("a path nothing serves leaves the poster and the page intact", async ({
   page,
 }) => {
   const api = await installFakeApi(page);

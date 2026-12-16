@@ -3,15 +3,45 @@
 The action repository is the set of reviewed actions CHART recommends: what
 to do about a climate-health risk, who does it, when, at what cost, and the
 evidence behind it. It appears on the dashboard (**Recommended actions**),
-on its own page (**See all recommended actions**) and in Explore (**Act on
-it**); a saved plan opens it on the plan's season.
+and on **See all recommended actions**. Public Explore does not load the
+repository. The public toolkit marks the repository as coming soon.
+
+## Suggesting an action
+
+1. Assign a reviewer in Airtable. Add **Pending review** to **Status** on
+   **Generic actions**. Set `CHART_ACTION_REVIEW_EMAIL` to the team mailbox
+   to use the installation's SMTP settings. Each accepted proposal triggers
+   a background email with the record ID only. A mail failure logs a warning
+   and leaves the proposal pending. Check the pending queue regularly.
+   Alternatively, leave the mailbox unset and enable an Airtable notification
+   when **Status** becomes **Pending review**.
+2. Configure a dedicated server-side `CHART_SUBMISSION_TOKEN` with record
+   write access restricted to the actions base. Keep the publisher token
+   read-only. Set `AIRTABLE_BASE_ID` for a different base. Limit requests
+   to the submission path at the public ingress.
+3. The landing card offers **Suggest an action** when intake is configured.
+   `POST /actions/submissions` accepts title, description and supporting
+   evidence. CHART sets the status, stores evidence in **Note to reviewers**
+   and returns 201 only after Airtable confirms the pending record. Invalid
+   fields return 422. An unavailable queue returns 503. Check Airtable
+   before resending after an ambiguous timeout.
+4. Review the evidence, remove personal data, verify eligibility, add
+   publishable references, hazard, outcome, department and season tags.
+   Choose **Published** or **Declined**. Only published records enter the
+   feed. Pending records and private reviewer notes stay out of the feed.
 
 ## How planners see them
 
 - **Dashboard:** actions sit in three columns, before, during and after the
   heat season, from each action's **Season** field. An action tagged with
   several seasons appears in each column. Each card shows its first
-  department and its status.
+  department and its status. The columns scroll above the link to the full
+  list. Both views match **Extreme heat** and the selected **Health outcome**
+  (**Low birth weight** or **Under-5 mortality**). Missing tags do not match.
+  Saved plans match any selected outcome. Links from VRA without an outcome
+  open the complete heat repository and preserve that scope when switching views.
+  Priority areas appear by name without district dots. Save a plan at the
+  end of **Configure plan**.
 - **See all recommended actions** has two views, switched beside the title
   and kept in the URL (`view=gantt`):
   - **List:** one card per action. Filters cover department, intervention
@@ -22,6 +52,22 @@ it**); a saved plan opens it on the plan's season.
     first preparation month and each card spans its first to last season.
     If the calendar cannot load, the cycle falls back to India's official
     season. A line marks today, and the footnote links to the settings.
+
+## Departments
+
+Each workspace keeps its own departments as rows, never a fixed list
+(Settings → **Departments**; [access control](access-control.md)). A new
+workspace starts with the action repository's **Responsible department**
+options: India's and Kenya's own lists (the **India - …** and **Kenya - …**
+columns), the generic list (Health, Disaster management, Meteorology, …)
+anywhere else. Workspaces created before this keep their own list
+([where the list comes from](access-control.md#where-the-first-departments-come-from)).
+Every member picks the ones they work in; departments write adds one (also
+from an invitation), and departments manage renames, archives (kept on past
+records) or deletes an unused one. A Workspace admin sets which data sources and VRA indicator
+groups each department owns: writes to those then need one of its
+departments unless the person manages that area. Assigning actions to
+departments comes with the action status work.
 
 ## Heat-season calendars
 
@@ -54,15 +100,17 @@ Airtable base                 GitHub Action               Public S3 bucket      
 
 1. **Curators edit in Airtable.** A row reaches the app only when its
    **Status** is **Published**. Draft and Declined rows never leave Airtable.
-2. **The publisher copies Published rows to a public file.** It runs hourly,
+2. **The publisher copies Published rows to a feed file.** It runs hourly,
    on demand, or when Airtable asks it to (below). It writes only the
-   allowed fields to the feed.
-3. **The app reads that public file.** It needs no Airtable account or key.
-   Anyone who runs CHART gets the same actions, and can point it at their
-   own file instead.
+   allowed fields to the feed, and copies pictures and PDFs beside it.
+3. **The app reads that file**, from the deployment's private bucket with
+   its own AWS role. It needs no Airtable account or key. Anyone who runs
+   CHART can point it at their own feed instead, or use the copy bundled
+   with the app.
 
-The public feed:
-<https://chart-actions-repository.s3.eu-north-1.amazonaws.com/v1/actions.json>
+The app serves the feed's pictures and PDFs to browsers itself
+(`/actions/files/...`), so nothing in the bucket is reachable without
+signing in to AWS.
 
 ## What curators need to know
 
@@ -75,9 +123,9 @@ The public feed:
   - Rows in **Generic actions** apply everywhere.
   - Rows in **India-only actions** and **Kenya-only actions** apply only
     there.
-  - On a generic row, the **India - …** and **Kenya - …** columns replace the
-    generic description, rationale, cost reasoning, departments and
-    stakeholders for places in that country.
+  - On a generic row, the **India - …** and **Kenya - …** description,
+    rationale and cost reasoning follow the generic text for places in that
+    country; their departments and stakeholders replace the generic ones.
 - **Writing text:** use plain text.
   - A blank line starts a new paragraph.
   - Lines starting with `•`, `-` or `1.` become a list.
@@ -85,14 +133,31 @@ The public feed:
     `Citation: https://…`.
 - **Timing:** **Year-round** counts for before, during and after the heat
   season.
-- **Images:** attach them to **Image**. They are copied to S3, because
-  Airtable's own links expire after a few hours.
+- **Images:** attach the action's cover picture to **Thumbnail Icon** (the
+  first one is used; the list card shows it, and the action-type emoji when
+  there is none) and supporting pictures to **Image Attachments**. They are
+  copied to S3, because Airtable's own links expire after a few hours.
+- **Documents:** a PDF in **Image Attachments** is published as a document
+  with Airtable's picture of its first page. The action panel shows that
+  page. Open it to preview the PDF, then choose **Download PDF** to save it under
+  its own name. Other files there, such as web pages Airtable saved from a
+  pasted link, are not published: put links in **References** as
+  `Title: https://…` instead.
+- **Triggers:** **Trigger alert level**, **Trigger threshold**, **Trigger
+  threshold unit** and **Trigger lead time (days)** are published as they
+  are, next to the free-text **CHART decision trigger**.
+- **Unfiled images from old repositories:** a holding table for pictures from
+  earlier versions; it is never published. Move a picture onto an action to
+  publish it.
 - **Never published:** **Contact email**, **Submitted by**, **Organisation**,
   **Note to reviewers** and **Other stakeholders (free text)**. They stay in
   Airtable.
 
 The publisher refuses to publish a feed with no actions, so unpublishing
 every row by mistake does not empty the app.
+When Airtable answers busy or failing (429 or 5xx), it reads the page again,
+up to three times; if it still fails, the run stops before uploading
+anything and names the table and Airtable's message, never the token.
 
 ## Running the publisher
 
@@ -127,9 +192,9 @@ The API (`core/chart/actions/feed.py`) reads `CHART_ACTIONS_URL`:
 
 | `CHART_ACTIONS_URL` | Effect |
 | --- | --- |
-| unset | The CHART public feed above |
-| a URL | Your own feed, in the format below |
-| empty | Only the bundled copy, no network |
+| unset or empty | Only the bundled copy, no network |
+| `s3://bucket/key` | A private feed, read with the process's AWS credentials (on the server, the instance role). The deployment sets `s3://chart-actions-repository/v1/actions.json` |
+| `https://…` | A feed someone serves publicly, in the format below |
 
 - The feed is cached for `CHART_ACTIONS_CACHE_SECONDS` (default 300).
 - If the feed cannot be read, or fails validation, the API keeps serving the
@@ -137,11 +202,24 @@ The API (`core/chart/actions/feed.py`) reads `CHART_ACTIONS_URL`:
   way it retries after the cache period.
 - `GET /actions` reports which copy it served (`source`: `feed` or
   `bundled`) and the feed's `published_at`.
+- `GET /actions/files/{images|documents}/{name}` serves a picture, a PDF
+  preview or a PDF inline, and `GET /actions/documents/{name}` serves a PDF
+  as a download, both read from beside the feed the same way as the feed.
+  Only files the current feed names are served. The web app rewrites every
+  feed URL to these routes, so the bucket needs no public access.
 
 `GET /actions?geography=<id>` returns the actions for that place's country,
 in that country's wording. Without a geography it returns every action with
 the generic wording. The endpoint is public, like the feed. An unknown
 geography gets `404 GEOGRAPHY_NOT_FOUND`.
+
+`GET /actions/documents/<name>.pdf` returns a published PDF as a download
+(`Content-Disposition: attachment`, the Airtable file name). It serves only
+a PDF the current feed lists, read from `documents/` beside
+`CHART_ACTIONS_URL`, never from a URL in the feed; anything else is
+`404 DOCUMENT_NOT_FOUND`, and an unreadable file `502 DOCUMENT_UNAVAILABLE`.
+The S3 bucket sends no CORS headers, so the browser cannot save the file
+under its name straight from S3.
 
 ## Feed format (schema version 1)
 
@@ -174,9 +252,21 @@ containing any field not listed below fails validation and is not served.
       "expected_outcomes": "One outcome per line",
       "decision_trigger": "…",
       "trigger_sources": ["Met service heat alert"],
+      "trigger_alert_level": "Orange",
+      "trigger_threshold": 37.5,
+      "trigger_threshold_unit": "°C",
+      "trigger_lead_days": 3,
       "references": [{"citation": "WHO India, Beat the heat", "url": "https://…"}],
       "case_studies": [],
+      "thumbnail": {"url": "https://…/images/att456.png", "filename": "icon.png"},
       "images": [{"url": "https://…/images/att123.png", "filename": "kit.png"}],
+      "documents": [
+        {
+          "url": "https://…/documents/att789.pdf",
+          "filename": "Heat guide.pdf",
+          "preview_url": "https://…/documents/att789-preview.png"
+        }
+      ],
       "by_country": {
         "KE": {"stakeholders": ["CHP", "CHA"], "departments": ["Ministry of Health; county health departments"]}
       }
@@ -189,8 +279,12 @@ containing any field not listed below fails validation and is not served.
 - `seasons`: `before`, `during` and/or `after` the heat season.
 - `cost_level`: one of `No additional cost`, `Low`, `Medium`, `High`,
   `Variable`, or `null` when not yet assessed.
-- `by_country`: may set `description`, `rationale`, `cost_reasoning`,
-  `departments` and `stakeholders`.
+- `thumbnail`: the cover picture, or `null`; `images`: supporting pictures;
+  `documents`: PDFs, each with `preview_url` (its first page) or `null`.
+- `trigger_*`: each may be `null` when not filled in.
+- `by_country`: may set `description`, `rationale` and `cost_reasoning`
+  (shown after the generic text) and `departments` and `stakeholders`
+  (shown instead of the generic lists).
 - **Self-hosting:** to run CHART with your own actions, produce a file in
   this format (from any tool) and set `CHART_ACTIONS_URL`. To reuse the
   publisher with your own Airtable base, copy the base's structure and set
@@ -198,15 +292,18 @@ containing any field not listed below fails validation and is not served.
 
 ## What is stored where on S3
 
-Bucket `chart-actions-repository` (`eu-north-1`). It holds only the action
-repository, so its public read never exposes anything else. The publisher's
-`--bucket`, `--region` and `--prefix` options change where it writes.
+Bucket `chart-actions-repository` (`eu-north-1`), private: Block Public
+Access is on, versions are kept for 90 days, and only the host's instance
+role reads it and only the publisher's role writes it
+(`infra/aws/terraform`). The publisher's `--bucket`, `--region` and
+`--prefix` options change where it writes.
 
 | Key | Written | Purpose |
 | --- | --- | --- |
 | `v1/actions.json` | Last, on each change | The live feed (`Cache-Control: max-age=300`) |
 | `v1/archive/<published_at>.json` | Before the live file | Every version published, for audit or rollback |
 | `v1/images/<attachment id>.<ext>` | First | Copies of Airtable images |
+| `v1/documents/<attachment id>.pdf` | First | Copies of Airtable PDFs, with `<attachment id>-preview.<ext>` first pages |
 
 `v1` is the feed's schema version. A future, incompatible format would be
 published beside it under `v2/`, so existing installs keep working.
@@ -229,53 +326,26 @@ In the console: **S3 → Create bucket**, name `chart-actions-repository`,
 region **Europe (Stockholm) eu-north-1**, keep **ACLs disabled**, defaults
 for the rest.
 
-### 2. Let anyone read it
+### 2. Keep it private and let the host read it
 
-The feed is public by design. Allow a bucket policy to grant public reads:
+The actions are public content, but the bucket is not a public endpoint:
+the app serves the feed, so nothing on S3 needs anonymous access. The
+Terraform root in `infra/aws/terraform` sets this up (Block Public Access,
+versioning, a TLS-only bucket policy, and read access for the host's
+instance role on `v1/*`). By hand, the equivalent is:
 
 ```bash
 aws s3api put-public-access-block --bucket chart-actions-repository \
   --public-access-block-configuration \
-  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=false,RestrictPublicBuckets=false
+  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+aws s3api put-bucket-versioning --bucket chart-actions-repository \
+  --versioning-configuration Status=Enabled
 ```
 
-In the console: **Permissions → Block public access → Edit**. Untick the two
-"bucket policies" options and keep the two "ACLs" options ticked.
-
-Then add the bucket policy. It allows reading and listing, and nothing else:
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Sid": "PublicReadActionRepository",
-      "Effect": "Allow",
-      "Principal": "*",
-      "Action": "s3:GetObject",
-      "Resource": "arn:aws:s3:::chart-actions-repository/*"
-    },
-    {
-      "Sid": "PublicListActionRepository",
-      "Effect": "Allow",
-      "Principal": "*",
-      "Action": "s3:ListBucket",
-      "Resource": "arn:aws:s3:::chart-actions-repository"
-    }
-  ]
-}
-```
-
-```bash
-aws s3api put-bucket-policy --bucket chart-actions-repository --policy file://bucket-policy.json
-```
-
-Listing lets people browse the archive. Leave out the second statement if
-you would rather not allow it.
-
-Optionally turn on **Bucket Versioning** (Properties → Bucket Versioning).
-It keeps every overwritten `actions.json` even if the archive copy is
-deleted.
+and an IAM policy on the server's role allowing `s3:GetObject` on
+`arn:aws:s3:::chart-actions-repository/v1/*` and `s3:ListBucket` on the
+bucket. Versioning keeps every overwritten `actions.json` even if the
+archive copy is deleted.
 
 ### 3. Let GitHub sign in to AWS without stored keys
 
@@ -352,11 +422,13 @@ gh variable set AWS_ACTIONS_PUBLISH_ROLE_ARN --repo CHART-Scope/CHART \
 ```bash
 gh workflow run publish-actions.yml --repo CHART-Scope/CHART
 gh run watch --repo CHART-Scope/CHART      # pick the Publish actions run
-curl -s https://chart-actions-repository.s3.eu-north-1.amazonaws.com/v1/actions.json | head -c 300
+aws s3 cp s3://chart-actions-repository/v1/actions.json - | head -c 300
 ```
 
-The deployed app picks the feed up within 5 minutes, with no redeploy. It
-reads this URL by default.
+The deployed app picks the feed up within 5 minutes, with no redeploy. The
+deployment points `CHART_ACTIONS_URL` at this object
+(`infra/aws/docker-compose.yml`); `GET /actions` reports `source: feed`
+once it has been read.
 
 ### Optional: publish the moment a row is published
 

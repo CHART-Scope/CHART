@@ -26,6 +26,13 @@ that mirrors them in `infra/keycloak/themes/chart/login/resources/css/chart.css`
   action in dark headers (`Button variant="inverse"`), never on ivory.
 - **Status as tint plus text:** a 10–12% tint fill with full-strength text,
   never a solid block of colour.
+- **Sequential scale (risk classes):** `--color-seq-0` to `--color-seq-4`,
+  amber tints to maroon, lightest = lowest. The vulnerability classes use all
+  five: very low `seq-0`, low `seq-1`, moderate `seq-2`, high `seq-3`, very
+  high `seq-4`.
+- **Names on maps:** area names sit on the map itself (`SpatialRiskMap`
+  `labels`), Fira Sans 600 in charcoal with an ivory halo so they read on the
+  darkest fill; areas too small for a name go unnamed rather than overlapping.
 
 ## Sizes
 
@@ -58,6 +65,7 @@ Button variants: `primary` (nexus), `secondary` (nexus outline on white),
 | Subhead | 19 | `--fs-subhead` |
 | Lede | 17 / 1.85 | `--fs-lede`, `--lh-lede` |
 | Action card emoji | 26 | `--fs-emoji` |
+| Text input on phones | 16 | `--fs-input-phone` |
 | Body | 14, 13 | `--fs-body-lg`, `--fs-body` |
 | Eyebrow | 12 caps, +0.12em | `--fs-caption` |
 
@@ -68,6 +76,10 @@ Button variants: `primary` (nexus), `secondary` (nexus outline on white),
   gutter so their left edges line up.
 - Landing sections are `--space-22` (88px) apart; workspace sections
   `--space-16` (64px).
+- Below 900px the public header is two rows: the wordmark with the buttons,
+  then the links in one sideways-scrolling line. Landing sections drop to
+  `--space-12` (48px) apart, the hero to 32px above and 48px below, and the
+  partner logos sit two to a row.
 
 ## When the sign-in styles change
 

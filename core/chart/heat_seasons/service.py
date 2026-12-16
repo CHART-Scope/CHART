@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from chart.auth.schemas import CurrentUserContext
-from chart.auth.service import can_read_geography_path
+from chart.access.guards import can
 from chart.climate.heat_seasons import heat_season
 from chart.shared.db.models import (
     AppGeography,
@@ -33,7 +33,6 @@ from chart.shared.db.models import (
 
 from .schemas import HeatSeasonCalendar
 
-WRITER_ROLES = frozenset({"chart_admin"})
 AUDIT_EVENT_TYPE = "heat_season_changed"
 BEFORE_MONTHS = 4
 _CYCLE = re.compile(r"^b*d+a*o*$")
@@ -90,7 +89,7 @@ def list_calendars(
     return [
         _calendar(place, by_id, saved)
         for place in places
-        if can_read_geography_path(user, place.path)
+        if can(user, "seasons", "read", place.path)
     ]
 
 
@@ -192,8 +191,8 @@ def _calendar(
     return calendar(official, "official", season.source_name if season else None)
 
 
-def season_months(session: Session, geography_id: str) -> list[int] | None:
-    """The place's heat-season months in season order (Dec, Jan, ...).
+def calendar_months(session: Session, geography_id: str) -> str | None:
+    """The place's calendar, twelve letters from January (b, d, a, o).
 
     From its own calendar, else its nearest ancestor's, else the country's
     official season; None when none is set. No access check: callers have
@@ -210,7 +209,13 @@ def season_months(session: Session, geography_id: str) -> list[int] | None:
             select(HeatSeasonSetting).where(HeatSeasonSetting.geography_id.in_(by_id))
         )
     }
-    months = _calendar(place, by_id, saved).months
+    return _calendar(place, by_id, saved).months
+
+
+def season_months(session: Session, geography_id: str) -> list[int] | None:
+    """The place's heat-season months in season order (Dec, Jan, ...)."""
+
+    months = calendar_months(session, geography_id)
     if not months or "d" not in months:
         return None
     # The calendar holds one unbroken season; start at its first month.
@@ -239,7 +244,7 @@ def _readable(
     place = session.get(AppGeography, geography_id)
     if place is None:
         raise HeatSeasonError("HEAT_SEASON_GEOGRAPHY_NOT_FOUND", 404)
-    if not can_read_geography_path(user, place.path):
+    if not can(user, "seasons", "read", place.path):
         raise HeatSeasonError("GEOGRAPHY_NOT_ALLOWED", 403)
     return place
 
@@ -248,8 +253,8 @@ def _writable(
     session: Session, user: CurrentUserContext, geography_id: str
 ) -> AppGeography:
     place = _readable(session, user, geography_id)
-    if not WRITER_ROLES.intersection(user.roles):
-        raise HeatSeasonError("ROLE_NOT_ALLOWED", 403)
+    if not can(user, "seasons", "manage", place.path):
+        raise HeatSeasonError("CAPABILITY_NOT_ALLOWED", 403)
     # The audit row and updated_by need the user; a first-time caller has none.
     if session.get(AppUser, user.user_id) is None:
         session.add(

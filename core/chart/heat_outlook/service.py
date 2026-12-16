@@ -47,7 +47,6 @@ LBW_OUTCOME = "lbw"
 U5_OUTCOME = "under_5_mortality"
 OUTCOMES = (LBW_OUTCOME, U5_OUTCOME)
 DEFAULT_RELEASE = "v2_2026_10_06"
-MODEL_BUCKET_URI = "s3://chart-predictive-models"
 
 SCENARIO_LABELS = {
     "ssp126": "SSP1-2.6 (low emissions)",
@@ -125,6 +124,19 @@ class OutlookSelectionInvalid(ValueError):
 
 def outlook_release() -> str:
     return os.getenv("CHART_KENYA_OUTLOOK_RELEASE", DEFAULT_RELEASE)
+
+
+def _published_uri(release: str, outcome: str, slug: str) -> str:
+    """Where a published file without its own ``source_uri`` came from: the
+    deployment's model bucket (``MODEL_BUCKET``) when one is configured,
+    otherwise the file's path under the model cache."""
+    path = f"kenya/{release}/{outcome}/{slug}.json"
+    bucket = os.getenv("MODEL_BUCKET", "").strip()
+    return (
+        f"s3://{bucket}/{path}"
+        if bucket
+        else str(outlook_dir(release) / outcome / f"{slug}.json")
+    )
 
 
 def outlook_dir(release: str | None = None) -> Path:
@@ -551,9 +563,7 @@ def load_outlook(
         level=document["level"],
         outcome=outcome,
         release=release,
-        source_uri=document.get(
-            "source_uri", f"{MODEL_BUCKET_URI}/kenya/{release}/{outcome}/{slug}.json"
-        ),
+        source_uri=document.get("source_uri", _published_uri(release, outcome, slug)),
         metadata_note=document.get("metadata_note"),
         baseline_period=_period_label(baseline),
         reference_note=_reference_note(document, baseline),

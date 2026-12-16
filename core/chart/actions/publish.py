@@ -2,11 +2,12 @@
 
 Reads the three action tables, keeps rows whose Status is Published, copies
 only the allowed fields (never contact details or reviewer notes), copies
-images (Airtable's links expire within hours), validates the result against
-the feed schema and writes ``actions.json`` plus ``images/`` to ``--out``.
+the thumbnail, images and PDFs (Airtable's links expire within hours),
+validates the result against the feed schema and writes ``actions.json`` plus
+``images/`` and ``documents/`` to ``--out``.
 With ``--upload`` it then copies them to S3 unless the actions equal the
-live feed's: images first, a dated archive copy, and ``actions.json`` last,
-so the live file only ever points at uploaded images.
+live feed's: files first, a dated archive copy, and ``actions.json`` last,
+so the live file only ever points at uploaded files.
 
     AIRTABLE_TOKEN=... python -m chart.actions.publish --out build/actions --upload
 
@@ -22,6 +23,8 @@ import os
 import re
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -64,6 +67,22 @@ COUNTRY_FIELDS = {
     "departments": "Responsible department",
     "stakeholders": "Responsible stakeholders",
 }
+# Airtable answers these when busy or briefly failing; a read is tried again.
+RETRY_STATUSES = {429, 500, 502, 503, 504}
+ATTEMPTS = 3
+
+
+class AirtableError(RuntimeError):
+    """Airtable refused a read; the message names the table, never the token."""
+
+
+# Structured trigger columns, copied as they are (numbers stay numbers).
+TRIGGER_FIELDS = {
+    "trigger_alert_level": "Trigger alert level",
+    "trigger_threshold": "Trigger threshold",
+    "trigger_threshold_unit": "Trigger threshold unit",
+    "trigger_lead_days": "Trigger lead time (days)",
+}
 TIMING = {
     "Before season": ["before"],
     "During season": ["during"],
@@ -102,7 +121,9 @@ def _action(record_id: str, fields: dict, countries: list[str]) -> dict:
     action["cost_level"] = fields.get("Cost level")
     action["references"] = parse_references(fields.get("References"))
     action["case_studies"] = parse_references(fields.get("Case studies"))
-    action["images"] = fields.get("Image") or []
+    action.update({key: fields.get(name) for key, name in TRIGGER_FIELDS.items()})
+    action["thumbnail"] = (fields.get("Thumbnail Icon") or [None])[0]
+    action["images"] = fields.get("Image Attachments") or []
     action["by_country"] = {}
     for prefix, code in COUNTRY_PREFIXES.items():
         local = {
@@ -136,26 +157,70 @@ def parse_references(text: str | None) -> list[dict]:
 
 
 def copy_images(feed: dict, out: Path, public_url: str) -> None:
-    """Download each Airtable attachment and point the feed at its public copy."""
+    """Download each Airtable image and PDF and point the feed at its public
+    copy. Image Attachments split into ``images`` and ``documents`` (PDFs, with
+    Airtable's first-page preview); other files, such as saved web pages, are
+    left out."""
 
     for action in feed["actions"]:
-        copies = []
-        for attachment in action["images"]:
-            kind = attachment.get("type") or ""
-            if not kind.startswith("image/"):
-                continue
-            name = attachment["id"] + (mimetypes.guess_extension(kind) or "")
-            target = out / "images" / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with urllib.request.urlopen(attachment["url"], timeout=60) as response:
-                target.write_bytes(response.read())
-            copies.append(
-                {
-                    "url": f"{public_url}/images/{name}",
-                    "filename": attachment.get("filename") or name,
-                }
-            )
-        action["images"] = copies
+        thumbnail = action["thumbnail"]
+        action["thumbnail"] = (
+            _copy(thumbnail, out, public_url, "images")
+            if thumbnail and _is_image(thumbnail)
+            else None
+        )
+        attachments = action["images"]
+        action["images"] = [
+            _copy(item, out, public_url, "images")
+            for item in attachments
+            if _is_image(item)
+        ]
+        action["documents"] = [
+            _copy_document(item, out, public_url)
+            for item in attachments
+            if item.get("type") == "application/pdf"
+        ]
+
+
+def _is_image(attachment: dict) -> bool:
+    return (attachment.get("type") or "").startswith("image/")
+
+
+def _copy_document(attachment: dict, out: Path, public_url: str) -> dict:
+    document = _copy(attachment, out, public_url, "documents")
+    large = ((attachment.get("thumbnails") or {}).get("large") or {}).get("url")
+    preview = None
+    if large:
+        preview = _download(
+            large, out / "documents", f"{attachment['id']}-preview", public_url
+        )
+    return {**document, "preview_url": preview}
+
+
+def _copy(attachment: dict, out: Path, public_url: str, folder: str) -> dict:
+    """The public copy of one attachment under ``folder``."""
+
+    name = attachment["id"] + (mimetypes.guess_extension(attachment["type"]) or "")
+    target = out / folder / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with urllib.request.urlopen(attachment["url"], timeout=60) as response:
+        target.write_bytes(response.read())
+    return {
+        "url": f"{public_url}/{folder}/{name}",
+        "filename": attachment.get("filename") or name,
+    }
+
+
+def _download(url: str, folder: Path, stem: str, public_url: str) -> str:
+    """Save ``url`` as ``stem`` plus the extension of its content type."""
+
+    with urllib.request.urlopen(url, timeout=60) as response:
+        kind = response.headers.get_content_type()
+        body = response.read()
+    name = stem + (mimetypes.guess_extension(kind) or "")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_bytes(body)
+    return f"{public_url}/{folder.name}/{name}"
 
 
 def fetch_records(api_url: str, base_id: str, token: str) -> dict[str, list[dict]]:
@@ -172,8 +237,7 @@ def fetch_records(api_url: str, base_id: str, token: str) -> dict[str, list[dict
             request = urllib.request.Request(
                 url, headers={"Authorization": f"Bearer {token}"}
             )
-            with urllib.request.urlopen(request, timeout=30) as response:
-                page = json.load(response)
+            page = _read_page(request, table)
             rows.extend(page["records"])
             offset = page.get("offset")
             if not offset:
@@ -182,13 +246,34 @@ def fetch_records(api_url: str, base_id: str, token: str) -> dict[str, list[dict
     return records
 
 
+def _read_page(request: urllib.request.Request, table: str) -> dict:
+    """One page of a table, tried again on a busy or failing Airtable."""
+
+    pause = float(os.environ.get("AIRTABLE_RETRY_SECONDS", "5"))
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(300).decode("utf-8", "replace").strip()
+            if exc.code not in RETRY_STATUSES or attempt == ATTEMPTS:
+                raise AirtableError(
+                    f"Airtable answered {exc.code} reading {table!r}"
+                    f" (attempt {attempt} of {ATTEMPTS}): {detail}"
+                ) from None
+        time.sleep(pause * attempt)
+    raise AssertionError("unreachable")
+
+
 def upload(out: Path, bucket: str, prefix: str, stamp: str) -> None:
     target = f"s3://{bucket}/{prefix}"
     aws = ["aws", "s3", "cp", "--only-show-errors"]
-    if (out / "images").is_dir():
-        subprocess.run(
-            [*aws, "--recursive", str(out / "images"), f"{target}/images/"], check=True
-        )
+    for folder in ("images", "documents"):
+        if (out / folder).is_dir():
+            subprocess.run(
+                [*aws, "--recursive", str(out / folder), f"{target}/{folder}/"],
+                check=True,
+            )
     json_args = ["--content-type", "application/json"]
     feed = str(out / "actions.json")
     subprocess.run(
@@ -242,7 +327,12 @@ def main(argv: list[str] | None = None) -> int:
     base_id = os.environ.get("AIRTABLE_BASE_ID", DEFAULT_BASE_ID)
     public_url = f"https://{args.bucket}.s3.{args.region}.amazonaws.com/{args.prefix}"
 
-    feed = build_feed(fetch_records(api_url, base_id, token))
+    try:
+        records = fetch_records(api_url, base_id, token)
+    except AirtableError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    feed = build_feed(records)
     if not feed["actions"] and not args.allow_empty:
         print(
             "No Published actions; refusing to publish an empty feed.", file=sys.stderr

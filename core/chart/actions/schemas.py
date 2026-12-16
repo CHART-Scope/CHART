@@ -32,8 +32,19 @@ class Image(Strict):
     filename: str
 
 
+class Document(Strict):
+    """A PDF, with a picture of its first page when Airtable made one."""
+
+    url: str
+    filename: str
+    preview_url: str | None = None
+
+
 class CountryText(Strict):
-    """Country wording that replaces the generic text when a place is known."""
+    """Country wording for a place in that country.
+
+    Its text follows the generic text; its lists replace the generic lists.
+    """
 
     description: str = ""
     rationale: str = ""
@@ -61,9 +72,15 @@ class ActionContent(Strict):
     expected_outcomes: str = ""
     decision_trigger: str = ""
     trigger_sources: list[str] = []
+    trigger_alert_level: str | None = None
+    trigger_threshold: float | None = None
+    trigger_threshold_unit: str | None = None
+    trigger_lead_days: float | None = None
     references: list[Reference] = []
     case_studies: list[Reference] = []
+    thumbnail: Image | None = None
     images: list[Image] = []
+    documents: list[Document] = []
 
 
 class FeedAction(ActionContent):

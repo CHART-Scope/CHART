@@ -1,11 +1,13 @@
 """Cache published reads once per data version, and let browsers keep them.
 
-The map and estimate reads (``/heat-outlook``, ``/vra`` reads, ``/geographies``)
+The map and estimate reads (``/heat-outlook``, ``/geographies``)
 are pure functions of stored data, yet each request rebuilt them - map
 geometry included - every time. This middleware:
 
 - keys each GET by path, query and caller (the Authorization header, or
-  "public"), because reads are scoped to the caller's geographies;
+  "public"), because reads are scoped to the caller's geographies, and for a
+  signed-in caller by the access mark too, so a disabled or narrowed person
+  is never served what their old access let them read;
 - tags it with the **data version**: the newest climate run, stored
   prediction, active model, forecast and population files, and the deployed
   code. Anything that could change a response changes the version;
@@ -29,7 +31,9 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.requests import Request
 from starlette.responses import Response
 
-CACHED_PREFIXES = ("/heat-outlook/", "/vra/", "/geographies")
+from chart.access.principal import access_mark
+
+CACHED_PREFIXES = ("/heat-outlook/", "/geographies")
 #: Never cached: per-user or administrative reads.
 EXCLUDED_PARTS = ("/coverage", "/template", "/runs", "/values")
 MAX_ENTRIES = 600
@@ -73,7 +77,6 @@ def data_version() -> str:
         ActiveModelAssignment,
         ClimateRun,
         PredictionResult,
-        VraRun,
     )
     from chart.shared.db.session import get_session_factory
 
@@ -84,7 +87,6 @@ def data_version() -> str:
                 session.scalar(select(func.max(PredictionResult.id))),
                 session.scalar(select(func.max(PredictionResult.computed_at))),
                 session.scalar(select(func.max(ActiveModelAssignment.activated_at))),
-                session.scalar(select(func.max(VraRun.id))),
             ]
     except Exception:  # noqa: BLE001 - no version means no caching, never an error
         return ""
@@ -104,6 +106,12 @@ def _cacheable(request: Request) -> bool:
 
 class ReadCacheMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint):
+        # Phase 1 assessments combine public and confidential inputs. Recheck
+        # identity and scope on every request, including conditional reads.
+        if request.url.path.startswith("/vra/"):
+            response = await call_next(request)
+            response.headers["Cache-Control"] = "private, no-store"
+            return response
         # Opt-in per deployment: the key trusts the Authorization header to
         # tell callers apart, which holds where tokens are verified (the
         # deployed API), not where a test swaps users behind one header.
@@ -113,8 +121,9 @@ class ReadCacheMiddleware(BaseHTTPMiddleware):
         if not version:
             return await call_next(request)
         caller = request.headers.get("authorization") or "public"
+        mark = "" if caller == "public" else access_mark()
         key = hashlib.sha256(
-            f"{request.url.path}?{request.url.query}|{caller}".encode()
+            f"{request.url.path}?{request.url.query}|{caller}|{mark}".encode()
         ).hexdigest()
         etag = f'W/"{hashlib.sha256(f"{key}|{version}".encode()).hexdigest()[:24]}"'
         headers = {

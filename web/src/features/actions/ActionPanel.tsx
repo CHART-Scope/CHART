@@ -5,7 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { InlineSelect } from "@/components/InlineSelect";
 
 import { costDots, type Action } from "./actionCatalog";
+import { ActionAttachments, attachmentsOf } from "./ActionAttachments";
 import styles from "./ActionPanel.module.css";
+import { fileUrl } from "./fileUrl";
 import { timingSeason } from "./planLabels";
 import { RichText } from "./RichText";
 import {
@@ -48,12 +50,16 @@ export function ActionPanel({
   const bodyRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const [activeSection, setActiveSection] = useState<SectionId>("overview");
+  const [viewing, setViewing] = useState<number | null>(null);
+  // Escape closes an open attachment viewer first, not the whole panel.
+  const previewOpen = useRef(false);
+  previewOpen.current = viewing !== null;
   const open = action !== null;
 
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !previewOpen.current) onClose();
     };
     document.addEventListener("keydown", onKey);
     const previousOverflow = document.body.style.overflow;
@@ -69,6 +75,7 @@ export function ActionPanel({
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
     setActiveSection("overview");
+    setViewing(null);
   }, [action?.id]);
 
   function jumpTo(id: SectionId) {
@@ -79,16 +86,24 @@ export function ActionPanel({
     body.scrollTo({ top: section.offsetTop, behavior: "smooth" });
   }
 
+  const attachments = action ? attachmentsOf(action) : [];
+  const hasEvidence = Boolean(
+    attachments.length || action?.references.length || action?.case_studies.length,
+  );
+  const visibleSections = hasEvidence ? sections : sections.slice(0, -1);
+
   function followScroll() {
     const body = bodyRef.current;
     if (!body) return;
     const atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 4;
     let current: SectionId = "overview";
-    for (const { id } of sections) {
+    for (const { id } of visibleSections) {
       const section = body.querySelector<HTMLElement>(`[data-section="${id}"]`);
       if (section && section.offsetTop - body.scrollTop < 80) current = id;
     }
-    setActiveSection(atBottom ? "evidence" : current);
+    setActiveSection(
+      atBottom ? visibleSections[visibleSections.length - 1].id : current,
+    );
   }
 
   const status = action ? progress.statusOf(action.id) : "not-started";
@@ -162,7 +177,7 @@ export function ActionPanel({
                 />
               </div>
               <nav className={styles.sectionNav} aria-label="Action sections">
-                {sections.map(({ id, label }) => (
+                {visibleSections.map(({ id, label }) => (
                   <button
                     key={id}
                     type="button"
@@ -178,6 +193,14 @@ export function ActionPanel({
 
             <div ref={bodyRef} className={styles.body} onScroll={followScroll}>
               <section data-section="overview" aria-label="Overview">
+                {action.thumbnail ? (
+                  <img
+                    className={styles.cover}
+                    src={fileUrl(action.thumbnail.url)}
+                    alt=""
+                    decoding="async"
+                  />
+                ) : null}
                 {action.summary ? <p>{action.summary}</p> : null}
                 <dl className={styles.metaGrid}>
                   <Meta label="Responsible department" values={action.departments} />
@@ -214,15 +237,7 @@ export function ActionPanel({
                     </span>
                   ))}
                 </div>
-                {action.decision_trigger ? (
-                  <>
-                    <h3 className={styles.label}>When to act</h3>
-                    <RichText
-                      text={action.decision_trigger}
-                      listClassName={styles.list}
-                    />
-                  </>
-                ) : null}
+                <WhenToAct action={action} />
               </section>
 
               <section data-section="steps" aria-label="Steps">
@@ -258,21 +273,88 @@ export function ActionPanel({
                 ) : null}
               </section>
 
-              <section data-section="evidence" aria-label="Evidence">
-                <h3 className={styles.label}>Source references</h3>
-                <References items={action.references} />
-                {action.case_studies.length > 0 ? (
-                  <>
-                    <h3 className={styles.label}>Case studies</h3>
-                    <References items={action.case_studies} />
-                  </>
-                ) : null}
-              </section>
+              {hasEvidence && (
+                <section data-section="evidence" aria-label="Evidence">
+                  <ActionAttachments
+                    attachments={attachments}
+                    open={viewing}
+                    onOpen={setViewing}
+                  />
+                  {action.references.length > 0 && (
+                    <>
+                      <h3 className={styles.label}>Source references</h3>
+                      <References items={action.references} />
+                    </>
+                  )}
+                  {action.case_studies.length > 0 ? (
+                    <>
+                      <h3 className={styles.label}>Case studies</h3>
+                      <References items={action.case_studies} />
+                    </>
+                  ) : null}
+                </section>
+              )}
             </div>
           </>
         ) : null}
       </aside>
     </div>
+  );
+}
+
+/** The decision trigger: its text, then the structured threshold and sources. */
+function WhenToAct({ action }: { action: Action }) {
+  const threshold =
+    action.trigger_threshold === null
+      ? null
+      : [action.trigger_threshold, action.trigger_threshold_unit]
+          .filter((part) => part !== null && part !== "")
+          .join(" ");
+  const facts = [
+    ["Alert level", action.trigger_alert_level],
+    ["Threshold", threshold],
+    [
+      "Lead time",
+      action.trigger_lead_days === null
+        ? null
+        : `${action.trigger_lead_days} day${action.trigger_lead_days === 1 ? "" : "s"}`,
+    ],
+  ].filter((fact): fact is [string, string] => Boolean(fact[1]));
+  if (
+    !action.decision_trigger &&
+    facts.length === 0 &&
+    action.trigger_sources.length === 0
+  )
+    return null;
+  return (
+    <>
+      <h3 className={styles.label}>When to act</h3>
+      {action.decision_trigger ? (
+        <RichText text={action.decision_trigger} listClassName={styles.list} />
+      ) : null}
+      {facts.length > 0 ? (
+        <dl className={styles.triggerFacts}>
+          {facts.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {action.trigger_sources.length > 0 ? (
+        <>
+          <h4 className={styles.label}>Trigger sources</h4>
+          <div className={styles.pillRow}>
+            {action.trigger_sources.map((source) => (
+              <span key={source} className={styles.pill}>
+                {source}
+              </span>
+            ))}
+          </div>
+        </>
+      ) : null}
+    </>
   );
 }
 

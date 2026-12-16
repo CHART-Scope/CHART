@@ -25,11 +25,7 @@ The panel reads top to bottom, and nothing repeats:
 5. **Map shows**: heat share, temperature, heatwave days (both past months
    only, from Copernicus ERA5-Land at about 9 km) or population. The estimate
    above stays whatever the map shows.
-6. **Vulnerability (VRA)**, a switch: the assessment index as dots over the
-   map (larger and darker for more vulnerable areas), on any tab and any map
-   choice, with each area's score in the hover card. It says so when no
-   assessment is published.
-7. **Seasonal cycle**, always, as context: the year against the average year
+6. **Seasonal cycle**, always, as context: the year against the average year
    (Observed), the average year (Next 6 months), the period against
    1981–2010 (Projections); then **How it changes** across periods
    (Projections only), **People**, and **Act on it**.
@@ -146,9 +142,10 @@ SSP5-8.5 for the current handover. The seasonal cycle is a line of the
 typical share in each month for the chosen period, against the 1981–2010
 baseline, with the official heat season shaded.
 
-**Act on it** opens the [action repository](actions.md) for the place's
-country (heat actions first, searchable, filterable by type and cost, with
-sources) and links to the planning dashboard for the place. A visitor who is not signed in goes through sign-in
+**Act on it** links to the planning dashboard for the place. Explore does
+not request actions or vulnerability assessments, including when a visitor
+opens an older link containing `vra=1` or `layer=vulnerability`.
+A visitor who is not signed in goes through sign-in
 and returns to that place's dashboard (`chart.auth.returnTo`, same-site paths
 only).
 
@@ -162,7 +159,7 @@ Outcome, layer, month, period and emissions are kept throughout.
 
 Three layers keep a view from loading twice. The API builds each published
 read once per **data version** (`core/chart/api/read_cache.py`: the newest
-climate run, stored prediction, active model, VRA run, forecast and
+climate run, stored prediction, active model, forecast and
 population files, and the deployed image) and keeps it. The version is re-read
 every five minutes, so new results appear within five minutes even while a
 load writes rows. It sends an `ETag`
@@ -172,6 +169,11 @@ a 304 without the server rebuilding anything. Explore's own page cache
 answers any read already made this visit, including hover prefetches.
 Responses are keyed by the caller's Authorization header; the cache is on
 where `CHART_READ_CACHE=1` (the deployed API).
+
+A frame's outlines are fetched once. The first map of a frame brings its
+boundaries; every later one (another time, month, layer or population) is requested with `geometry=false` and carries only the values,
+which are laid on the kept outlines (`web/src/lib/mapOutlines.ts`, shared with
+the dashboard).
 
 ## Loading
 
@@ -192,7 +194,7 @@ The API serves those reads without a sign-in when `CHART_PUBLIC_READ=true`:
 | Open to visitors                                                                               | Still requires sign-in                                             |
 | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | `GET /heat-outlook/{place}`, `/map`, `/observed`, `/observed/map`, `/climate`, `/capabilities` | Predictions and climate pulls (`POST /climate/...`)                |
-| `GET /vra/indicators`, `/vra/{place}/assessment`, `/map`, `/areas/{area}`                      | Model settings, VRA uploads and coverage, users, workspaces, audit |
+| Published heat seasons | All VRA routes, model settings, users, workspaces and audit |
 | `GET /geographies` (already public)                                                            | Saved plans and the planning dashboard                             |
 
 A visitor reads as the `public_viewer` role over every published place. The

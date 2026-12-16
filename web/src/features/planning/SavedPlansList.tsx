@@ -8,6 +8,7 @@ import { Icon } from "@/components/Icon";
 import { SectionTitle } from "@/components/PageHeader";
 import { riskLabels, timingSeason } from "@/features/actions";
 import { dashboardHref } from "@/features/dashboard/dashboardNavigation";
+import { configurePlanHref } from "@/features/planConfigure/configurePlanHref";
 import type { SavedPlan } from "@/lib/savedPlansClient";
 
 import styles from "./SavedPlansList.module.css";
@@ -40,8 +41,8 @@ export function SavedPlansList({ plans, error, onRetry, onRemove }: Props) {
         <div className={styles.empty}>
           <Icon name="bookmark" size={18} />
           <p>
-            No saved plans yet. Open the dashboard, choose an outcome and view, then use{" "}
-            <strong>Save plan</strong> to keep it and its estimate here.
+            No saved plans yet. Use <strong>Configure plan</strong> on the dashboard,
+            then <strong>Save plan</strong>, to keep a plan here.
           </p>
         </div>
       ) : (
@@ -82,6 +83,19 @@ function PlanRow({
   const actionsQuery = new URLSearchParams({ outcome: plan.outcome, plan: plan.id });
   if (plan.admin_unit_id) actionsQuery.set("admin_unit", plan.admin_unit_id);
   const actionsHref = `/dashboard/${encodeURIComponent(plan.geography_id)}/actions?${actionsQuery}`;
+  // A plan made in the wizard (it has dates) reopens there: a draft on its
+  // hazards and outcomes, the step after the one that started it.
+  const draft = plan.status === "draft";
+  const wizardHref =
+    draft || plan.start_date
+      ? configurePlanHref({
+          geographyId: plan.geography_id,
+          adminUnit: plan.admin_unit_id,
+          outcome: plan.outcome,
+          planId: plan.id,
+          step: draft ? "outcomes" : "timeline",
+        })
+      : null;
 
   async function remove() {
     setRemoval("removing");
@@ -104,6 +118,11 @@ function PlanRow({
             : (figure.reason ?? "No estimate was captured for this plan.")}
         </p>
         <div className={styles.chips}>
+          {draft ? (
+            <span className={styles.chip} data-status="draft">
+              Draft
+            </span>
+          ) : null}
           <span className={styles.chip} data-risk={plan.signals.risk_level}>
             {riskLabels[plan.signals.risk_level]}
           </span>
@@ -117,7 +136,18 @@ function PlanRow({
         ) : null}
       </div>
       <div className={styles.actions}>
-        <Link href={actionsHref} className={buttonClassName({ size: "sm" })}>
+        {wizardHref ? (
+          <Link href={wizardHref} className={buttonClassName({ size: "sm" })}>
+            {draft ? "Continue configuring" : "Edit plan"}
+          </Link>
+        ) : null}
+        <Link
+          href={actionsHref}
+          className={buttonClassName({
+            size: "sm",
+            variant: wizardHref ? "secondary" : "primary",
+          })}
+        >
           Recommendations
         </Link>
         <Link

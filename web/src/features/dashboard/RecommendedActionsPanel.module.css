@@ -24,10 +24,19 @@
   color: var(--color-text-muted);
 }
 
+/* The seasons scroll inside the box, so "See all recommended actions" stays
+   in view however many actions there are. */
 .seasons {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  align-items: start;
   gap: var(--space-4);
+  max-height: var(--list-scroll-max);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Room for a card's hover lift and focus ring inside the scroll area. */
+  padding: var(--space-1);
+  margin: calc(-1 * var(--space-1));
 }
 
 .season {

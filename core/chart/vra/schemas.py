@@ -116,6 +116,43 @@ class AreaDetailResponse(BaseModel):
     indicators: list[AreaIndicator]
 
 
+class MatrixIndicator(BaseModel):
+    """One column of the matrix: a catalogue indicator and how the run used it."""
+
+    code: str
+    name: str
+    component: str
+    category: str
+    unit: str
+    direction_to_risk: int
+    #: Why the run left the indicator out of every area ("no_data"; runs
+    #: before ceew-v1 also used "too_few_areas" and "no_spread"), or null.
+    excluded_reason: str | None = None
+
+
+class MatrixCell(BaseModel):
+    raw: float | None = None
+    normalised: float | None = None
+    vintage: str | None = None
+
+
+class MatrixArea(AreaAssessment):
+    #: Keyed by indicator code; an indicator absent here has no value.
+    values: dict[str, MatrixCell] = Field(default_factory=dict)
+
+
+class MatrixResponse(BaseModel):
+    """Every area against every included indicator, like the assessment
+    workbook: one row per area, raw values and 0-1 scores side by side."""
+
+    geography_id: str
+    name: str
+    area_level_label: str | None
+    run: RunSummary | None
+    indicators: list[MatrixIndicator]
+    areas: list[MatrixArea]
+
+
 class Rejection(BaseModel):
     row: int
     reason: str

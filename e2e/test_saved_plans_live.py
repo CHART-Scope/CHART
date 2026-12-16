@@ -2,6 +2,7 @@
 
 import os
 import uuid
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -223,3 +224,115 @@ def test_removing_a_plan_is_persisted_and_repeatable(client, tokens, created):
     # A retried delete reports the plan as gone rather than failing differently.
     repeated = client.delete(f"/saved-plans/{plan['id']}", headers=headers)
     assert repeated.status_code == 404
+
+
+def test_a_wizard_draft_persists_each_step(client, tokens, created):
+    """The Configure plan wizard's draft, through migration 037's columns."""
+
+    headers = tokens["kenya-planner"]
+    start, end = date.today(), date.today() + timedelta(days=180)
+    response = save(
+        client,
+        tokens,
+        created,
+        status="draft",
+        start_date=start.isoformat(),
+        end_date=end.isoformat(),
+    )
+    assert response.status_code == 201, response.text
+    plan = response.json()
+    assert (plan["status"], plan["outcomes"]) == ("draft", ["lbw"])
+
+    step = client.patch(
+        f"/saved-plans/{plan['id']}",
+        json={"outcomes": ["lbw", "under_5_mortality"], "hazard": "extreme_heat"},
+        headers=headers,
+    )
+    assert step.status_code == 200, step.text
+    engine = create_engine(os.environ["DATABASE_URL"])
+    with engine.connect() as connection:
+        row = (
+            connection.execute(
+                text(
+                    "SELECT status, start_date, end_date, hazard, outcomes "
+                    "FROM saved_plan WHERE id = :id"
+                ),
+                {"id": plan["id"]},
+            )
+            .mappings()
+            .one()
+        )
+    assert row["status"] == "draft"
+    assert (row["start_date"], row["end_date"]) == (start, end)
+    assert row["hazard"] == "extreme_heat"
+    assert row["outcomes"] == ["lbw", "under_5_mortality"]
+
+    # Refused steps leave the row as it was; another user's PATCH sees nothing.
+    too_long = client.patch(
+        f"/saved-plans/{plan['id']}",
+        json={"end_date": (start + timedelta(days=800)).isoformat()},
+        headers=headers,
+    )
+    assert too_long.status_code == 422
+    assert too_long.json()["error"] == "PLAN_TIMELINE_TOO_LONG"
+    foreign = client.patch(
+        f"/saved-plans/{plan['id']}",
+        json={"name": "Taken"},
+        headers=tokens["india-planner"],
+    )
+    assert foreign.status_code == 404
+    assert (
+        client.get(f"/saved-plans/{plan['id']}", headers=headers).json() == step.json()
+    )
+
+
+def test_a_plans_districts_come_from_the_published_map(client, tokens, created):
+    """Step 3 against the published Kenya outlook and PostGIS boundaries."""
+
+    headers = tokens["kenya-planner"]
+    plan = save(
+        client,
+        tokens,
+        created,
+        admin_unit_id=None,
+        status="draft",
+        start_date=date.today().isoformat(),
+        end_date=(date.today() + timedelta(days=180)).isoformat(),
+    ).json()
+    url = f"/saved-plans/{plan['id']}/districts"
+    ranking = client.get(url, headers=headers)
+    assert ranking.status_code == 200, ranking.text
+    body = ranking.json()
+    assert body["source"] == "projection"
+    outlook = client.get(
+        f"/heat-outlook/{FRAME}/map", params={"outcome": "lbw"}, headers=headers
+    ).json()
+    shares = {area["geography_id"]: area["value_percent"] for area in outlook["areas"]}
+    # The same values as the dashboard's map, highest first.
+    assert {a["geography_id"]: a["value_percent"] for a in body["areas"]} == shares
+    ranked = [a["value_percent"] for a in body["areas"] if a["rank"] is not None]
+    assert ranked == sorted(ranked, reverse=True)
+    assert all(a["suggested"] == (a["value_percent"] or 0) >= 5 for a in body["areas"])
+
+    chosen = [body["areas"][0]["geography_id"], COUNTY]
+    saved = client.put(url, json={"geography_ids": chosen}, headers=headers)
+    assert saved.status_code == 200, saved.text
+    engine = create_engine(os.environ["DATABASE_URL"])
+    with engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT geography_id, value_percent, source FROM plan_district "
+                "WHERE plan_id = :id ORDER BY geography_id"
+            ),
+            {"id": plan["id"]},
+        ).all()
+    assert sorted(chosen) == [row.geography_id for row in rows]
+    assert all(row.source == "projection" for row in rows)
+    assert {row.geography_id: row.value_percent for row in rows} == {
+        g: shares[g] for g in chosen
+    }
+    refused = client.put(
+        url, json={"geography_ids": ["geo-in-madhya-pradesh"]}, headers=headers
+    )
+    assert refused.status_code == 422
+    assert refused.json()["error"] == "PLAN_DISTRICT_INVALID"

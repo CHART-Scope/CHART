@@ -47,6 +47,7 @@
   /* Sequential classes for relative indices (the vulnerability map): one
      warm ramp built from amber and maroon, lightness falling as risk rises,
      so the order survives greyscale and colour-vision differences. */
+  --color-seq-0: color-mix(in srgb, var(--color-amber) 5%, var(--color-white));
   --color-seq-1: color-mix(in srgb, var(--color-amber) 14%, var(--color-white));
   --color-seq-2: color-mix(in srgb, var(--color-amber) 42%, var(--color-white));
   --color-seq-3: var(--color-amber);
@@ -57,6 +58,9 @@
   --surface-card: var(--color-white);
   --surface-muted: var(--color-grey-light);
   --surface-inverse: var(--color-charcoal);
+  /* A control or chip sitting on a charcoal surface (the agent bar, dark headers). */
+  --surface-inverse-raised: #3a3c41;
+  --shadow-float: 0 18px 48px rgb(30 31 33 / 28%), 0 2px 6px rgb(30 31 33 / 12%);
   --surface-accent: var(--color-maroon);
   --surface-outlook: #0f6cbd;
 
@@ -145,6 +149,10 @@
   --color-on-dark-muted: #d9d7d2;
   --surface-sentence: #ecebe8;
   --surface-page-alt: #f6f5f3;
+  /* Heat-season phases (the Gantt pills and the plan timeline bar). */
+  --color-phase-before: var(--color-env);
+  --color-phase-during: #cc3d5c;
+  --color-phase-after: #7a7873;
 
   /* Display type: landing hero, landing sections, page titles, cards. */
   --fs-display-1: 64px;
@@ -154,6 +162,8 @@
   --fs-subhead: 19px;
   --fs-lede: 17px;
   --fs-emoji: 26px;
+  /* Text inputs on phones: 16px keeps mobile browsers from zooming in. */
+  --fs-input-phone: 16px;
   --lh-lede: 1.85;
 
   /* Control heights: every control is a height plus side padding. */
@@ -169,6 +179,10 @@
   --space-22: 88px;
   --page-gutter: clamp(24px, 6vw, 120px);
   --content-max: 1592px;
+  /* The summary column beside a form (Configure plan). */
+  --aside-width: 380px;
+  /* The tallest a scrolling list in a card grows (Configure plan's districts). */
+  --list-scroll-max: 620px;
 
   /* --- Focus --- */
   --focus-ring: 2px solid var(--color-nexus);
