@@ -44,7 +44,6 @@ def main() -> int:
         description="Trigger and verify an on-demand climate-backed LBW prediction."
     )
     parser.add_argument("--api-url", default="http://127.0.0.1:3210")
-    parser.add_argument("--dagster-ui-url", default="http://127.0.0.1:3000")
     parser.add_argument("--geography-id", default="geo-in-madhya-pradesh")
     parser.add_argument(
         "--planning-date",
@@ -80,7 +79,7 @@ def main() -> int:
     print(json.dumps(response, indent=2))
 
     if status_code == 200:
-        print("Completed prediction was reused; no new Dagster run was needed.")
+        print("Completed prediction was reused; no new background run was needed.")
         return 0
     if status_code != 202:
         print(f"Unexpected API response: HTTP {status_code}", file=sys.stderr)
@@ -88,9 +87,8 @@ def main() -> int:
 
     request_id = response["request_id"]
     print(
-        "Queued prediction request "
-        f"{request_id}. Open {args.dagster_ui_url.rstrip('/')}/runs and filter by "
-        f"prediction_request_id={request_id}."
+        f"Queued prediction request {request_id}; the worker picks it up within "
+        "seconds (`docker logs chart-worker` on a deployment)."
     )
 
     deadline = time.monotonic() + args.timeout
@@ -106,7 +104,7 @@ def main() -> int:
             break
         time.sleep(2)
     else:
-        print("Timed out waiting for Dagster.", file=sys.stderr)
+        print("Timed out waiting for the worker.", file=sys.stderr)
         return 1
 
     if latest["status"] != "completed":

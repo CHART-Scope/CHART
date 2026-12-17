@@ -1,6 +1,6 @@
 """Turn one completed prediction into a persisted ``health_impact`` row.
 
-Called from the Dagster job that just recorded a completed
+Called from the worker step that just recorded a completed
 ``PredictionRequestRecord``. The bridge is idempotent on the dashboard
 grain ``(admin_unit, scenario, horizon, valid_month)`` so a retry after
 a mid-transaction failure updates the same row rather than duplicating.
@@ -49,7 +49,7 @@ PLANNING_TARGET_TO_HORIZON: dict[str, str] = {
 
 @dataclass(frozen=True)
 class MaterializationInput:
-    """Everything the bridge needs, gathered by the Dagster op.
+    """Everything the bridge needs, gathered by the worker step.
 
     Kept explicit rather than pulling directly off the request record so
     the bridge stays cleanly unit-testable and never has to reach into
