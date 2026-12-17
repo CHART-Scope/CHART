@@ -1,4 +1,4 @@
-FROM rocker/r-ver:4.6.0 AS runtime
+FROM rocker/r-ver:4.6.2 AS runtime
 
 WORKDIR /app
 
