@@ -259,6 +259,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      packages: read
     environment: dev
     env:
       AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
