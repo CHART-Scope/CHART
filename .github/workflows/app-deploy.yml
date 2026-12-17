@@ -343,7 +343,16 @@ jobs:
           )
           # Images are pulled from GHCR with a short-lived token minted here.
           login="printf '%s' '${{ github.token }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin >/dev/null"
-          params=$(jq -n --arg s "export HOME_DIR=/home/ubuntu RELEASE_SHA=$GITHUB_SHA HANDOFF_BUCKET=$HANDOFF_BUCKET RUNTIME_SECRET=$RUNTIME_SECRET ORIGIN_VERIFY_SECRET=$ORIGIN_VERIFY_SECRET ORIGIN_HOST=$ORIGIN_HOST ORIGIN_VERIFY_ENFORCE=$ORIGIN_VERIFY_ENFORCE AWS_REGION=$AWS_REGION IMAGE_PREFIX=$IMAGE_PREFIX IMAGE_TAG=$IMAGE_TAG; $login; $script" '{commands: [$s], executionTimeout: ["1800"]}')
+          # SSM runs commands with sh; the release script needs bash, so it is
+          # written to a file on the host and run from there.
+          command=$(printf '%s\n' \
+            "export HOME_DIR=/home/ubuntu RELEASE_SHA=$GITHUB_SHA HANDOFF_BUCKET=$HANDOFF_BUCKET RUNTIME_SECRET=$RUNTIME_SECRET ORIGIN_VERIFY_SECRET=$ORIGIN_VERIFY_SECRET ORIGIN_HOST=$ORIGIN_HOST ORIGIN_VERIFY_ENFORCE=$ORIGIN_VERIFY_ENFORCE AWS_REGION=$AWS_REGION IMAGE_PREFIX=$IMAGE_PREFIX IMAGE_TAG=$IMAGE_TAG" \
+            "$login" \
+            "umask 077; cat > /tmp/chart-release.sh <<'CHART_RELEASE'" \
+            "$script" \
+            "CHART_RELEASE" \
+            'bash /tmp/chart-release.sh; rc=$?; rm -f /tmp/chart-release.sh; exit $rc')
+          params=$(jq -n --arg s "$command" '{commands: [$s], executionTimeout: ["1800"]}')
           command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript \
             --comment "CHART release $GITHUB_SHA" --parameters "$params" --query 'Command.CommandId' --output text)
           echo "SSM command $command_id"
