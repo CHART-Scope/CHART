@@ -37,7 +37,7 @@ chart-load-vra = "chart.vra.load:main"
 
 [project.optional-dependencies]
 bedrock = ["boto3>=1.34"]
-handover = ["numpy>=1.26", "xarray>=2024.1", "netCDF4>=1.6", "geopandas>=1.0", "pyproj>=3.6", "shapely>=2.0"]
+handover = ["numpy>=1.26", "xarray>=2024.1", "netCDF4>=1.6", "geopandas>=1.2.1", "pyproj>=3.6", "shapely>=2.0"]
 dev = [
   "black==25.1.0",
   "httpx>=0.27",
