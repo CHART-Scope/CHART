@@ -54,3 +54,49 @@ variable "github_branches" {
   type        = list(string)
   default     = ["main"]
 }
+
+variable "domain_name" {
+  description = "Public name of the site, hosted in Route 53 in this account."
+  type        = string
+}
+
+variable "origin_subdomain" {
+  description = "Subdomain for the host as CloudFront's origin (for example origin → origin.<domain>)."
+  type        = string
+  default     = "origin"
+}
+
+variable "host_security_group_name" {
+  description = "Name of the host's existing security group (adopted)."
+  type        = string
+}
+
+variable "github_deploy_environment" {
+  description = "GitHub environment whose deploy jobs may assume the deployer role."
+  type        = string
+  default     = "dev"
+}
+
+variable "serve_through_cloudfront" {
+  description = "Point the public name at CloudFront (second apply of the cutover)."
+  type        = bool
+  default     = false
+}
+
+variable "restrict_origin_to_cloudfront" {
+  description = "Admit HTTPS to the host only from CloudFront's address list (second apply of the cutover)."
+  type        = bool
+  default     = false
+}
+
+variable "manage_dns" {
+  description = "Whether the domain's Route 53 zone is in this account. When false, the DNS records to create are outputs."
+  type        = bool
+  default     = true
+}
+
+variable "origin_host_override" {
+  description = "Origin name for CloudFront when the zone is elsewhere; default is the host's sslip.io name."
+  type        = string
+  default     = null
+}

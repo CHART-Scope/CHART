@@ -258,121 +258,113 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: read
+      id-token: write
     environment: dev
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+      INSTANCE_ID: ${{ vars.AWS_APP_INSTANCE_ID }}
+      HANDOFF_BUCKET: ${{ vars.AWS_DEPLOY_BUCKET }}
+      RUNTIME_SECRET: ${{ vars.AWS_RUNTIME_ENV_SECRET || 'chart/sandbox/env' }}
+      ORIGIN_VERIFY_SECRET: ${{ vars.AWS_ORIGIN_VERIFY_SECRET || '' }}
+      ORIGIN_HOST: ${{ vars.ORIGIN_HOST || '' }}
+      # Only once the public name points at CloudFront: before that, requiring
+      # the header would lock out everyone who still reaches the host directly.
+      ORIGIN_VERIFY_ENFORCE: ${{ vars.ORIGIN_VERIFY_ENFORCE || 'false' }}
+      PUBLIC_ORIGIN: ${{ vars.PUBLIC_ORIGIN }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      # Everything else ships in the images; the host keeps only these two
-      # files, .env.prod and the pre-migration database backups.
-      - name: Copy Compose configuration
-        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1
+      # No SSH key and no open port: the workflow signs in with OIDC, drops the
+      # two files the host needs in the private backups bucket, and asks
+      # Systems Manager to run the release on the host.
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
-          host: ${{ secrets.AWS_APP_HOST }}
-          username: ${{ secrets.AWS_APP_USER }}
-          key: ${{ secrets.AWS_APP_SSH_KEY }}
-          source: "infra/aws/docker-compose.yml,infra/aws/Caddyfile"
-          target: chart-deploy
-          strip_components: 1
-          overwrite: true
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
 
-      - name: Pull and start release
-        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+      - name: Hand the Compose configuration to the host
+        run: |
+          aws s3 cp infra/aws/docker-compose.yml "s3://$HANDOFF_BUCKET/deploy/$GITHUB_SHA/docker-compose.yml"
+          aws s3 cp infra/aws/Caddyfile "s3://$HANDOFF_BUCKET/deploy/$GITHUB_SHA/Caddyfile"
+
+      - name: Run the release on the host
         env:
-          GHCR_TOKEN: ${{ github.token }}
-          GHCR_USER: ${{ github.actor }}
-        with:
-          host: ${{ secrets.AWS_APP_HOST }}
-          username: ${{ secrets.AWS_APP_USER }}
-          key: ${{ secrets.AWS_APP_SSH_KEY }}
-          command_timeout: 30m
-          envs: GHCR_TOKEN,GHCR_USER
-          script: |
-            set -euo pipefail
-            cd "$HOME/chart-deploy/aws"
-            mkdir -p backups
-            chmod 700 backups
-            # Remove what earlier releases copied and no longer use.
-            rm -rf "$HOME/chart-deploy/keycloak"
-            find . -mindepth 1 -maxdepth 1 ! -name docker-compose.yml ! -name Caddyfile \
-              ! -name '.env.prod*' ! -name backups -print -exec rm -rf {} +
-            runtime_env="$PWD/.env.prod"
-            if [ ! -r "$runtime_env" ]; then
-              echo "Create $runtime_env before deploying; see infra/aws/README.md." >&2
-              exit 1
+          IMAGE_PREFIX: ${{ needs.publish.outputs.image_prefix }}
+          IMAGE_TAG: ${{ needs.publish.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          script=$(cat <<'SCRIPT'
+          set -euo pipefail
+          cd "$HOME_DIR/chart-deploy/aws" 2>/dev/null || { mkdir -p "$HOME_DIR/chart-deploy/aws"; cd "$HOME_DIR/chart-deploy/aws"; }
+          mkdir -p backups && chmod 700 backups
+          aws s3 cp "s3://$HANDOFF_BUCKET/deploy/$RELEASE_SHA/docker-compose.yml" docker-compose.yml --region "$AWS_REGION"
+          aws s3 cp "s3://$HANDOFF_BUCKET/deploy/$RELEASE_SHA/Caddyfile" Caddyfile --region "$AWS_REGION"
+          # The runtime file is rendered from Secrets Manager, never kept anywhere else.
+          umask 077
+          aws secretsmanager get-secret-value --secret-id "$RUNTIME_SECRET" --region "$AWS_REGION" --query SecretString --output text | grep -vE '^ORIGIN_(HOST|VERIFY)=' > .env.prod
+          # The origin name Caddy serves for CloudFront, and, once the public
+          # name points at CloudFront, the header value only CloudFront knows.
+          if [ -n "$ORIGIN_HOST" ]; then
+            printf 'ORIGIN_HOST=%s\n' "$ORIGIN_HOST" >> .env.prod
+          fi
+          if [ "$ORIGIN_VERIFY_ENFORCE" = "true" ] && [ -n "$ORIGIN_VERIFY_SECRET" ]; then
+            printf 'ORIGIN_VERIFY=%s\n' "$(aws secretsmanager get-secret-value --secret-id "$ORIGIN_VERIFY_SECRET" --region "$AWS_REGION" --query SecretString --output text)" >> .env.prod
+          fi
+          chmod 600 .env.prod
+          if grep -Eq '=(replace-me|changeme)($|[[:space:]])|example\.(org|com)($|[/:])' .env.prod; then
+            echo "The runtime environment still contains example values." >&2; exit 1
+          fi
+          set -a; . ./.env.prod; set +a
+          if [[ ! "${PUBLIC_ORIGIN:-}" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]]; then
+            echo "PUBLIC_ORIGIN must be an HTTP(S) origin without a path." >&2; exit 1
+          fi
+          export IMAGE_PREFIX IMAGE_TAG
+          docker compose config -q
+          docker compose pull -q
+          docker compose up -d --remove-orphans
+          docker exec chart-caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null || docker compose up -d --force-recreate chart-caddy
+          chown -R ubuntu:ubuntu "$HOME_DIR/chart-deploy"
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          # Through the public name: before the edge that is the host itself,
+          # after it CloudFront, so the check covers whatever is in front.
+          for attempt in $(seq 1 60); do
+            build_body="$(curl -fsS --connect-timeout 5 --max-time 15 "$PUBLIC_ORIGIN/api/build" || true)"
+            api_body="$(curl -fsS --connect-timeout 5 --max-time 15 "$PUBLIC_ORIGIN/chart-core/ready" || true)"
+            if printf '%s' "$build_body" | grep -Eq '"buildId"[[:space:]]*:[[:space:]]*"'"$IMAGE_TAG"'"' \
+              && printf '%s' "$api_body" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"'; then
+              echo "Release $IMAGE_TAG is live."; exit 0
             fi
-            chmod 600 "$runtime_env"
-            if grep -Eq '=(replace-me|changeme)($|[[:space:]])|example\.(org|com)($|[/:])' "$runtime_env"; then
-              echo "$runtime_env still contains example values." >&2
-              exit 1
-            fi
-            set -a
-            . "$runtime_env"
-            set +a
-            public_origin="${PUBLIC_ORIGIN:-}"
-            if [[ ! "$public_origin" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]]; then
-              echo "PUBLIC_ORIGIN in $runtime_env must be an HTTP(S) origin without a path." >&2
-              exit 1
-            fi
-            if docker compose version >/dev/null 2>&1; then
-              compose=(docker compose)
-            elif command -v docker-compose >/dev/null 2>&1; then
-              compose=(docker-compose)
-            else
-              echo "Install Docker Compose on the EC2 host before deploying." >&2
-              exit 1
-            fi
-            export IMAGE_PREFIX="${{ needs.publish.outputs.image_prefix }}"
-            export IMAGE_TAG="${{ needs.publish.outputs.image_tag }}"
-            "${compose[@]}" config -q
-            docker_config="$(mktemp -d /dev/shm/chart-docker.XXXXXX)"
-            trap 'rm -rf "$docker_config"' EXIT
-            printf '%s' "$GHCR_TOKEN" | DOCKER_CONFIG="$docker_config" docker login ghcr.io -u "$GHCR_USER" --password-stdin
-            DOCKER_CONFIG="$docker_config" "${compose[@]}" pull
-            DOCKER_CONFIG="$docker_config" "${compose[@]}" up -d --remove-orphans
-            # Caddy mounts the Caddyfile, so Compose sees no reason to recreate it
-            # when only the routes change. Without this reload a routing change
-            # silently does not take effect until something else restarts it.
-            if docker exec chart-caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null; then
-              echo "Reloaded Caddy configuration."
-            else
-              echo "Caddy reload failed; recreating the container." >&2
-              DOCKER_CONFIG="$docker_config" "${compose[@]}" up -d --force-recreate chart-caddy
-            fi
-            for attempt in $(seq 1 60); do
-              build_body="$(curl -fsS --connect-timeout 5 --max-time 15 "$public_origin/api/build" || true)"
-              api_body="$(curl -fsS --connect-timeout 5 --max-time 15 "$public_origin/chart-core/ready" || true)"
-              if printf '%s' "$build_body" | grep -Eq '"buildId"[[:space:]]*:[[:space:]]*"'"$IMAGE_TAG"'"' \
-                && printf '%s' "$api_body" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"'; then
-                exit 0
-              fi
-              sleep 10
-            done
-            echo "Public release verification failed for $public_origin." >&2
-            exit 1
+            sleep 10
+          done
+          echo "Release verification failed." >&2
+          docker compose ps -a; docker compose logs --tail 100
+          exit 1
+          SCRIPT
+          )
+          # Images are pulled from GHCR with a short-lived token minted here.
+          login="printf '%s' '${{ github.token }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin >/dev/null"
+          params=$(jq -n --arg s "export HOME_DIR=/home/ubuntu RELEASE_SHA=$GITHUB_SHA HANDOFF_BUCKET=$HANDOFF_BUCKET RUNTIME_SECRET=$RUNTIME_SECRET ORIGIN_VERIFY_SECRET=$ORIGIN_VERIFY_SECRET ORIGIN_HOST=$ORIGIN_HOST ORIGIN_VERIFY_ENFORCE=$ORIGIN_VERIFY_ENFORCE AWS_REGION=$AWS_REGION IMAGE_PREFIX=$IMAGE_PREFIX IMAGE_TAG=$IMAGE_TAG; $login; $script" '{commands: [$s], executionTimeout: ["1800"]}')
+          command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript \
+            --comment "CHART release $GITHUB_SHA" --parameters "$params" --query 'Command.CommandId' --output text)
+          echo "SSM command $command_id"
+          for attempt in $(seq 1 180); do
+            status=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$status" in
+              Success) break ;;
+              Failed|Cancelled|TimedOut|Cancelling) break ;;
+              *) sleep 10 ;;
+            esac
+          done
+          aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" --query StandardOutputContent --output text
+          aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" --query StandardErrorContent --output text >&2
+          [ "$status" = "Success" ]
 
-      - name: Show deployment diagnostics
-        if: failure()
-        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
-        with:
-          host: ${{ secrets.AWS_APP_HOST }}
-          username: ${{ secrets.AWS_APP_USER }}
-          key: ${{ secrets.AWS_APP_SSH_KEY }}
-          script: |
-            set -u
-            cd "$HOME/chart-deploy/aws"
-            runtime_env="$PWD/.env.prod"
-            if [ -r "$runtime_env" ]; then
-              set -a
-              . "$runtime_env"
-              set +a
-              if docker compose version >/dev/null 2>&1; then
-                compose=(docker compose)
-              elif command -v docker-compose >/dev/null 2>&1; then
-                compose=(docker-compose)
-              else
-                exit 0
-              fi
-              IMAGE_PREFIX="${{ needs.publish.outputs.image_prefix }}" IMAGE_TAG="${{ needs.publish.outputs.image_tag }}" "${compose[@]}" ps -a
-              IMAGE_PREFIX="${{ needs.publish.outputs.image_prefix }}" IMAGE_TAG="${{ needs.publish.outputs.image_tag }}" "${compose[@]}" logs --tail 100
-            fi
+      - name: Check the public site
+        run: |
+          for attempt in $(seq 1 30); do
+            body="$(curl -fsS --connect-timeout 5 --max-time 15 "$PUBLIC_ORIGIN/api/build" || true)"
+            if printf '%s' "$body" | grep -q "$GITHUB_SHA"; then echo "Public site serves $GITHUB_SHA."; exit 0; fi
+            sleep 10
+          done
+          echo "Public site does not yet serve $GITHUB_SHA." >&2
+          exit 1
