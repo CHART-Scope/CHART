@@ -11,13 +11,18 @@ The operational setup is documented in
 
 ## GitHub configuration
 
-Create a GitHub environment named `dev` with these connection secrets:
+Create a GitHub environment named `dev`. The deploy job signs in to AWS
+with OIDC (no stored key) and runs the release on the host through Systems
+Manager, so there is no SSH key anywhere. Repository variables:
 
-| Secret | Purpose |
+| Variable | Value |
 | --- | --- |
-| `AWS_APP_HOST` | EC2 hostname or IP used by SSH. |
-| `AWS_APP_USER` | EC2 deployment user. |
-| `AWS_APP_SSH_KEY` | Private SSH key for that user. |
+| `AWS_DEPLOY_ROLE_ARN` | `terraform output deployer_role_arn` |
+| `AWS_APP_INSTANCE_ID` | `terraform output host_instance_id` |
+| `AWS_DEPLOY_BUCKET` | `terraform output backup_bucket` (compose files are handed over under `deploy/`) |
+| `AWS_RUNTIME_ENV_SECRET` | `terraform output runtime_env_secret` |
+| `PUBLIC_ORIGIN` | `https://chartforclimateaction.org` |
+| `AWS_REGION` | `eu-north-1` |
 
 To post merges to Slack, add a repository secret `SLACK_WEBHOOK_URL`: an
 incoming webhook from the Chart-MVP Slack app (api.slack.com/apps →
@@ -28,14 +33,15 @@ request template (or the description's first paragraph) and links to the
 pull request and deploys. Without the secret it skips the message.
 
 Application settings are written once in the gitignored
-`infra/aws/.env.prod`, then copied unchanged to
-`~/chart-deploy/aws/.env.prod` on EC2. The settings, including the email
+`infra/aws/.env.prod`, stored in the Secrets Manager secret the Terraform
+root creates, and rendered to `~/chart-deploy/aws/.env.prod` on EC2 by every
+deploy. The settings, including the email
 server that delivers sign-in codes ([sign-in](sign-in.md)), are listed once in
 `infra/aws/README.md`.
 
 ## Host setup
 
-Install Docker with the Compose plugin and allow the deployment SSH user to run
+Install Docker with the Compose plugin and let the deployment user run
 Docker. The workflow creates `~/chart-deploy` and its backup directory without
 requiring access to `/opt`.
 

@@ -23,7 +23,12 @@ described in [docs/aws-sandbox.md](../../docs/aws-sandbox.md).
 
 Everything the stack needs is one file on the host,
 `~/chart-deploy/aws/.env.prod`, mode 600. It is never in an image and never
-in git.
+in git. On AWS it lives in Secrets Manager (`chart/<environment>/env`, created
+by `terraform/`) and the deploy renders it onto the host; write it there once:
+
+```bash
+aws secretsmanager put-secret-value --secret-id chart/<environment>/env --secret-string file://.env.prod
+```
 
 ```dotenv
 PUBLIC_ORIGIN=https://your-domain
@@ -44,6 +49,10 @@ MODEL_BUCKET=your-model-bucket
 CHART_ACTIONS_URL=s3://your-actions-bucket/v1/actions.json
 ERA5_MIRROR_URL=s3://your-model-bucket/era5-cache
 AWS_REGION=your-region
+# With CloudFront in front (terraform/edge.tf): the origin name and the
+# header value from `terraform output origin_verify_header`.
+ORIGIN_HOST=origin.your-domain
+ORIGIN_VERIFY=value-from-terraform-output
 ```
 
 `CHART_ADMIN_INITIAL_PASSWORD` is the first password of the default `admin`
@@ -83,6 +92,13 @@ Then sign in at `https://your-domain` as `admin` with the initial password.
 
 ## Operating it
 
+- Deploys and operator access go through AWS Systems Manager; the host has
+  no SSH port. A shell: `aws ssm start-session --target <instance id>`.
+  Keycloak's admin console is not routed publicly; reach it with
+  `aws ssm start-session --target <instance id> --document-name AWS-StartPortForwardingSession --parameters portNumber=8080,localPortNumber=8080`
+  and open `http://localhost:8080/identity/admin/`.
+- The runtime file is rendered from the Secrets Manager secret named in
+  `terraform/` on every deploy; edit the secret, not the file, and redeploy.
 - Logs: `docker logs --tail 100 chart-core` (or any service name).
 - Backups: taken into `~/chart-deploy/aws/backups` before each migration
   and copied nightly to the backups bucket by the SSM association from
