@@ -7,7 +7,7 @@ published model configuration (``MODEL_CACHE_DIR/outlooks/index.json``), the
 same list the dashboard's pickers offer, so every place a planner can open is
 pulled and no territory without a place is downloaded.
 
-Used by the Dagster country pull (operator and automatic top-up) and by the
+Used by the worker's country pull (operator and automatic top-up) and by the
 history backfill (``chart.climate.history``).
 """
 

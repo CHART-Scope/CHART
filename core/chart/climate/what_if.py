@@ -2,7 +2,7 @@
 
 This is the *slider* orchestrator around the DLNM R model. It shares one
 primitive with the batch pipeline — ``chart.inference.score_lbw`` — but
-skips the DB persistence, climate ingest, and Dagster orchestration that
+skips the DB persistence, climate ingest, and background worker that
 ``score_prepared_prediction`` needs. Keeping the two paths in separate
 modules makes the isolation explicit: batch reads the world; slider does
 not.

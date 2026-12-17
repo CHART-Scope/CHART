@@ -278,7 +278,7 @@ def test_submit_creates_one_durable_request_without_scoring(session_factory) -> 
 def test_stored_inputs_are_scored_in_the_request_itself(
     session_factory, monkeypatch
 ) -> None:
-    # Dagster spent a minute on start-up for two seconds of work; with the
+    # The scheduler spent a minute on start-up for two seconds of work; with the
     # observations already stored, the planner gets the result at once.
     monkeypatch.setenv("CLIMATE_USE_FIXTURE", "1")
     _seed_three_climate_months(session_factory)
@@ -293,7 +293,7 @@ def test_stored_inputs_are_scored_in_the_request_itself(
     assert [item.temperature_c for item in result.climate] == [29.1, 30.4, 31.2]
     status = get_prediction_request(result.request_id, session_factory=session_factory)
     assert status.status == "completed"
-    # Nothing is left for the Dagster sensor to run a second time.
+    # Nothing is left for the worker to run a second time.
     assert reserve_queued_prediction_requests(session_factory=session_factory) == []
     with session_factory() as session:
         record = session.get(PredictionRequestRecord, result.request_id)
@@ -301,7 +301,7 @@ def test_stored_inputs_are_scored_in_the_request_itself(
         assert record.dagster_run_id.startswith("api-inline-")
 
 
-def test_a_failed_inline_attempt_is_left_to_dagster_unchanged(
+def test_a_failed_inline_attempt_is_left_to_the_worker_unchanged(
     session_factory, monkeypatch
 ) -> None:
     monkeypatch.setenv("CLIMATE_USE_FIXTURE", "1")
@@ -321,12 +321,12 @@ def test_a_failed_inline_attempt_is_left_to_dagster_unchanged(
     with session_factory() as session:
         record = session.get(PredictionRequestRecord, accepted.request_id)
         assert record.status == "queued" and record.error_code is None
-        # The stored inputs are kept, so Dagster goes straight to scoring.
+        # The stored inputs are kept, so the worker goes straight to scoring.
         assert record.climate_input_window_id is not None
     with patch("chart.climate.service.score_lbw_model", return_value=_score()):
         assert claim_prediction_request(
             accepted.request_id,
-            dagster_run_id="dagster-after-inline",
+            dagster_run_id="worker-after-inline",
             lease_token=reserved[0].lease_token,
             session_factory=session_factory,
         )
@@ -499,7 +499,7 @@ def test_model_cannot_run_before_three_climate_rows_are_saved(session_factory) -
 
 def test_saved_climate_window_is_the_only_input_sent_to_model(session_factory) -> None:
     accepted = submit_prediction(_request(), session_factory=session_factory)
-    lease_token = _claim(session_factory, accepted.request_id, "dagster-test-1")
+    lease_token = _claim(session_factory, accepted.request_id, "worker-test-1")
     _seed_three_climate_months(session_factory)
 
     window_id = prepare_prediction_input(
@@ -557,7 +557,7 @@ def test_one_planning_request_scores_all_three_pregnancy_stages(
 ) -> None:
     request = _request().model_copy(update={"pregnancy_windows": (3, 2, 1)})
     accepted = submit_prediction(request, session_factory=session_factory)
-    lease_token = _claim(session_factory, accepted.request_id, "dagster-three-stages")
+    lease_token = _claim(session_factory, accepted.request_id, "worker-three-stages")
     _seed_three_climate_months(session_factory)
     prepare_prediction_input(
         accepted.request_id,
@@ -652,17 +652,17 @@ def test_a_month_stored_for_one_window_is_scored_for_the_others(
         return response, score.call_count
 
     _seed_three_climate_months(session_factory)
-    _, calls = run(_request(), "dagster-final-window")
+    _, calls = run(_request(), "worker-final-window")
     assert calls == 1 and set(stored_windows()) == {1}
 
     every = _request().model_copy(update={"pregnancy_windows": (3, 2, 1)})
-    result, calls = run(every, "dagster-all-windows")
+    result, calls = run(every, "worker-all-windows")
     assert calls == 3
     assert [item.pregnancy_window for item in result.predictions] == [3, 2, 1]
     assert stored_windows() == {3: 1.08, 2: 1.15, 1: 1.12}
 
     # Now every window is stored, the same request is answered without scoring.
-    repeat, calls = run(every, "dagster-repeat")
+    repeat, calls = run(every, "worker-repeat")
     assert calls == 0 and isinstance(repeat, PredictResponse)
 
     # A completed run whose extra windows were never stored (the old write
@@ -673,7 +673,7 @@ def test_a_month_stored_for_one_window_is_scored_for_the_others(
         ):
             session.delete(row)
         session.commit()
-    restored, calls = run(every, "dagster-restore")
+    restored, calls = run(every, "worker-restore")
     assert calls == 0 and isinstance(restored, PredictResponse)
     assert stored_windows() == {3: 1.08, 2: 1.15, 1: 1.12}
 
@@ -913,7 +913,7 @@ def test_future_month_never_uses_an_era5_row(session_factory) -> None:
 def test_numeric_result_is_saved_before_optional_explanation(session_factory) -> None:
     accepted = submit_prediction(_request(), session_factory=session_factory)
     lease_token = _claim(
-        session_factory, accepted.request_id, "dagster-test-explanation"
+        session_factory, accepted.request_id, "worker-test-explanation"
     )
     _seed_three_climate_months(session_factory)
     prepare_prediction_input(
@@ -1278,7 +1278,7 @@ def test_a_district_without_a_model_is_scored_with_its_nearest_ancestors(
         planning_date=date(2026, 7, 1),
     )
     accepted = submit_prediction(request, session_factory=session_factory)
-    lease_token = _claim(session_factory, accepted.request_id, "dagster-district")
+    lease_token = _claim(session_factory, accepted.request_id, "worker-district")
     _seed_three_climate_months(session_factory, code="bhopal-district")
     prepare_prediction_input(
         accepted.request_id,
