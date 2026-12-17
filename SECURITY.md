@@ -1,81 +1,91 @@
 # Security Policy
 
-CHART (Climate-Health Adaptation and Response Tool) processes health surveillance
-and climate data, and integrates with national health information systems
-(DHIS2, FHIR). We take the security of this platform and the data it handles seriously.
+CHART (Climate and Health Adaptation and Response Tool) processes climate
+data and aggregate, place-level health indicators to support heat action
+planning. It is designed for aggregate data; it does not hold patient-level
+records.
 
 ## Supported Versions
 
-| Version | Supported |
-|---------|-----------|
-| `main` (latest) | ✅ |
-| Latest tagged release | ✅ |
-| Older releases | ❌ |
+| Branch                  | Supported                                        |
+| ----------------------- | ------------------------------------------------ |
+| `main`                  | Yes. Released code, deployed to the public site. |
+| `dev`                   | Yes. Integration branch; fixes land here first.  |
+| Forks and older commits | No                                               |
 
 ## Reporting a Vulnerability
 
-**Please do not open public issues, discussions, or PRs for security problems.**
+Do not open public issues, discussions or pull requests for security
+problems. Report privately through one of:
 
-Report privately via either:
-
-- **GitHub Private Vulnerability Reporting** — "Report a vulnerability" under the
-  repo's Security tab (preferred)
-- **Email:** `<info@scopeimpact.fi>` 
+- GitHub private vulnerability reporting: "Report a vulnerability" under the
+  repository's Security tab (preferred).
+- Email: info@scopeimpact.fi, with "CHART security" in the subject.
 
 Please include:
-- Affected component (API, frontend, DLNM/modelling pipeline, DHIS2/FHIR connector, infra)
-- Steps to reproduce or proof of concept
-- Potential impact (e.g. data exposure, auth bypass, integrity of model outputs)
-- Your name/handle if you'd like credit
 
-**Do not include real patient, health-facility, or personally identifiable data
-in your report.** Use synthetic data or redact it.
+- The affected component (web app, API, jobs worker, model pipeline, Keycloak
+  sign-in, infrastructure or CI configuration).
+- Steps to reproduce or a proof of concept.
+- The impact you see, for example data exposure, authorisation bypass or
+  tampering with model outputs.
+- Your name or handle if you would like credit.
+
+Do not include real personal data in a report. Use synthetic data or redact.
 
 ## Response Timeline
 
-| Stage | Target |
-|-------|--------|
-| Acknowledgement | 3 business days |
-| Initial assessment & severity | 7 business days |
-| Fix or mitigation (critical/high) | 30 days |
-| Fix or mitigation (medium/low) | 90 days |
+| Stage                                | Target          |
+| ------------------------------------ | --------------- |
+| Acknowledgement                      | 3 business days |
+| Initial assessment and severity      | 7 business days |
+| Fix or mitigation, critical and high | 30 days         |
+| Fix or mitigation, medium and low    | 90 days         |
 
-We'll keep you updated and coordinate disclosure timing with you. Please allow
-us to release a fix before you disclose publicly.
+We will keep you informed and coordinate disclosure timing with you. Please
+allow us to release a fix before you disclose publicly.
 
 ## Scope
 
-**In scope**
-- This repository and its deployed services
-- Authentication, authorisation, and multi-tenant/country data separation
-- DHIS2 / FHIR integration endpoints and credential handling
-- Data pipelines and model outputs (including tampering that could distort
-  early-warning signals)
-- Infrastructure-as-code and CI/CD configuration in this repo
+In scope:
 
-**Out of scope**
-- Third-party platforms we integrate with (report to DHIS2, the FHIR server vendor, etc.)
-- Partner or government-hosted instances we don't operate
-- Social engineering, physical attacks, or denial-of-service testing
-- Reports from automated scanners with no demonstrated impact
+- This repository and the deployment it describes, including the public site.
+- Authentication, authorisation, and workspace and country data separation.
+- Data pipelines and model outputs, including tampering that could distort
+  heat-health risk signals.
+- Infrastructure as code and CI/CD configuration in this repository.
+
+Out of scope:
+
+- Third-party services we depend on (report to the vendor).
+- Instances hosted by partners that we do not operate.
+- Social engineering, physical attacks and denial-of-service testing.
+- Reports from automated scanners with no demonstrated impact.
 
 ## Safe Harbour
 
-We won't pursue legal action over good-faith research that:
-- Avoids accessing, modifying, or retaining data that isn't yours
-- Stops and reports right away if you encounter real health or personal data
-- Doesn't degrade service for users or partner health systems
-- Follows this policy's disclosure process
+We will not pursue legal action over good-faith research that:
+
+- Avoids accessing, modifying or retaining data that is not yours.
+- Stops and reports immediately on encountering real personal data.
+- Does not degrade the service for users.
+- Follows the disclosure process in this policy.
 
 ## Data Protection
 
-Where a vulnerability could affect personal or health data, we'll assess our
-obligations under applicable data protection law (e.g. UK GDPR, Kenya Data
-Protection Act 2019, India DPDP Act 2023) and notify affected partners and
-regulators as needed.
+Where a vulnerability could affect personal data, we assess our obligations
+under applicable data protection law (for example the EU GDPR, the Kenya Data
+Protection Act 2019 and the India DPDP Act 2023) and notify affected partners
+and regulators as required.
 
 ## Security Practices
 
-- Dependencies are monitored with Dependabot / `<tool>`
-- Secrets are never committed; use `<secrets manager>` and environment config
-- Contributors should follow the guidance in `CONTRIBUTING.md`
+- Dependencies are kept current by Dependabot; container images are scanned
+  with Trivy in CI and a release is blocked on fixable critical or high findings.
+- Secrets are never committed. Runtime configuration is held in AWS Secrets
+  Manager and read by the host at deploy time; GitHub secret scanning and push
+  protection are enabled on the repository.
+- Sign-in is handled by Keycloak; the admin console is not exposed publicly.
+- Infrastructure is defined in Terraform under `infra/aws/terraform`, with
+  private, encrypted, versioned storage and no SSH access to the host.
+- Contributors follow `CONTRIBUTING.md`; maintainers follow `GOVERNANCE.md`.
