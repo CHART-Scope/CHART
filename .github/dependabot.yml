@@ -9,6 +9,7 @@ version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
+    target-branch: dev
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
@@ -31,6 +32,7 @@ updates:
       - "/pipelines/era5_heat"
       - "/pipelines/isimip_projection"
       - "/pipelines/seasonal_c3s"
+    target-branch: dev
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
@@ -50,6 +52,7 @@ updates:
 
   - package-ecosystem: "github-actions"
     directory: "/"
+    target-branch: dev
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
@@ -66,6 +69,7 @@ updates:
       - "/infra/keycloak"
       - "/infra/postgres"
       - "/pipelines/models"
+    target-branch: dev
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
@@ -78,6 +82,7 @@ updates:
 
   - package-ecosystem: "terraform"
     directory: "/infra/aws/terraform"
+    target-branch: dev
     schedule:
       interval: "weekly"
     ignore:

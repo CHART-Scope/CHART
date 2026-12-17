@@ -21,6 +21,7 @@ should normally be proposed through pull requests into `dev`.
 
 ## Security
 
-Do not report security issues in public issues or pull requests. Contact project
-maintainers privately with the affected area, reproduction steps, and known
-impact.
+Do not report security issues in public issues or pull requests. The reporting
+channels, response timeline, scope and safe harbour are in
+[SECURITY.md](SECURITY.md). Maintainers triage reports privately and publish a
+fix before any disclosure.

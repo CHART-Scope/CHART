@@ -69,3 +69,47 @@ Terraform's AWS SDK reads the usual credential sources. If you sign in with
 ```bash
 eval "$(aws configure export-credentials --profile <profile> --format env)"
 ```
+
+## The edge and the deploy path (`edge.tf`, `deploy.tf`)
+
+CloudFront with a web application firewall sits in front of the host, the
+deploy runs through Systems Manager with an OIDC role instead of SSH, and
+the runtime file lives in Secrets Manager. The cutover is two applies so the
+site never stops answering:
+
+1. **First apply**, with `serve_through_cloudfront` and
+   `restrict_origin_to_cloudfront` both `false` (the defaults): adopts the
+   host's security group and closes port 22, creates the origin record, the
+   certificate (validated through Route 53), the firewall, the distribution,
+   the deployer role and the secret. The public name still points at the
+   host. Then:
+   - write the runtime file into the secret
+     (`aws secretsmanager put-secret-value --secret-id <runtime_env_secret> --secret-string file://.env.prod`),
+     adding `ORIGIN_HOST=<origin_host>` and `ORIGIN_VERIFY=<origin_verify_header>`;
+   - set the repository variables the deploy workflow reads
+     (`AWS_DEPLOY_ROLE_ARN`, `AWS_APP_INSTANCE_ID`, `AWS_DEPLOY_BUCKET`,
+     `AWS_RUNTIME_ENV_SECRET`, `PUBLIC_ORIGIN`) and delete the SSH secrets;
+   - set the repository variables `ORIGIN_HOST` and `AWS_ORIGIN_VERIFY_SECRET`
+     and deploy once, so Caddy holds a certificate for the origin name
+     (`ORIGIN_VERIFY_ENFORCE` stays `false`: requiring the header before the
+     public name points at CloudFront would lock everyone out);
+   - check `https://<cloudfront_domain>/api/build` answers.
+2. **Second apply**, with both switches `true` in the tfvars: the public name
+   becomes an alias to CloudFront and the host admits HTTPS from CloudFront's
+   address list only. Then set `ORIGIN_VERIFY_ENFORCE=true` and deploy once
+   more, so the host also refuses requests without CloudFront's header. `make e2e-infra` with `CHART_ORIGIN_HOST=<origin_host>`
+   proves the host refuses direct requests.
+
+Port 80 stays open to everyone: it only answers the certificate challenge
+and redirects to HTTPS.
+
+### When the domain's zone is in another account
+
+Set `manage_dns = false`. The origin then answers on the host's sslip.io name
+(`<ip-with-dashes>.sslip.io`), which resolves without any record and gets a
+real certificate, so CloudFront, the firewall and the header check are built
+and tested on the distribution's own `*.cloudfront.net` name with no DNS
+access at all. Finishing the cutover needs two records from whoever holds the
+zone: the certificate validation CNAME and the apex alias to the distribution.
+`terraform output dns_records_to_create` lists them once
+`serve_through_cloudfront = true` is planned.

@@ -1,7 +1,35 @@
-{$PUBLIC_ORIGIN} {
+# The host answers on the public name and, once CloudFront is in front, on
+# the origin name CloudFront connects to. ORIGIN_HOST and ORIGIN_VERIFY come
+# from the runtime environment; both are optional, so the same file serves a
+# host without an edge.
+{$PUBLIC_ORIGIN} {$ORIGIN_SITE} {
 	encode zstd gzip
 
+	# Once CloudFront is in front (ORIGIN_VERIFY set), only requests carrying
+	# its header are served: anything that reaches the host directly is
+	# turned away. The certificate challenge is always answered.
+	@not_edge expression `{env.ORIGIN_VERIFY} != "" && {http.request.header.X-Origin-Verify} != {env.ORIGIN_VERIFY} && !path('/.well-known/acme-challenge/*')`
+	handle @not_edge {
+		respond "Forbidden" 403
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
 	route {
+		# Keycloak's admin console and the master realm are reachable only
+		# through a port-forward to the host, never from the internet.
+		@keycloak_admin path /identity/admin /identity/admin/* /identity/realms/master /identity/realms/master/*
+		handle @keycloak_admin {
+			respond "Not found" 404
+		}
+
 		@identity path /identity /identity/*
 		handle @identity {
 			reverse_proxy chart-keycloak:8080

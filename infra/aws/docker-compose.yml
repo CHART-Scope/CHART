@@ -206,6 +206,10 @@ services:
       KC_HOSTNAME_STRICT: "true"
       KC_PROXY_HEADERS: xforwarded
     command: ["start", "--optimized", "--import-realm"]
+    # The admin console is not routed by Caddy; operators reach it through an
+    # SSM port-forward to this loopback port (infra/aws/README.md).
+    ports:
+      - 127.0.0.1:8080:8080
     healthcheck:
       test: ["CMD-SHELL", "timeout 2 bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
       interval: 5s
@@ -354,6 +358,11 @@ services:
         condition: service_healthy
     environment:
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN}
+      # With CloudFront in front (infra/aws/terraform/edge.tf): the origin
+      # name CloudFront connects to, and the header value it sends. Empty
+      # keeps the host serving directly.
+      ORIGIN_SITE: ${ORIGIN_HOST:+https://${ORIGIN_HOST}}
+      ORIGIN_VERIFY: ${ORIGIN_VERIFY:-}
     ports:
       - "80:80"
       - "443:443"
