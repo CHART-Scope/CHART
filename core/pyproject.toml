@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "CHART Python core shared modules (schema owner for SQLAlchemy)."
 requires-python = ">=3.11"
 dependencies = [
-  "certifi>=2024.8.30",
+  "certifi>=2024.12.14",
   "sqlalchemy>=2.0",
   "psycopg[binary]>=3.1",
   "alembic>=1.13",
