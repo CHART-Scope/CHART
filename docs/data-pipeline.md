@@ -100,16 +100,6 @@ unset means no mirror). Mirrored files keep their cache keys and request
 sidecars, so provenance is unchanged. The server's model sync skips that
 prefix.
 
-The mirror is filled from outside the host. `GET /climate/acquisition-plan`
-(public) lists, per country, the one bounding box the worker requests (the
-country envelope snapped outward to the grid), the dataset and the two newest
-published months, with each request's cache key. The `Acquire climate`
-workflow runs `python -m era5_heat.mirror` against that plan every day at
-04:00 UTC: whatever the bucket lacks is downloaded from Copernicus with the
-same request and uploaded under the planned key, so the worker's next
-top-up is a mirror hit. The host keeps its own Copernicus key only as a
-fallback. Live check: `make e2e-infra`.
-
 Recent months are pulled before anyone asks. Every six hours the worker
 checks the two newest months ERA5 has published (it lands about six days
 after a month ends). When any configured place of a country lacks one, it
