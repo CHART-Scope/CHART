@@ -22,6 +22,7 @@ from chart.risk.routes import _require_read_access as require_read_access
 
 from .acquisition import build_plan
 from .downscaled import DownscalingUnavailable, fetch_downscaled, load_era5_days
+from . import lab
 from .requests import (
     get_prediction_request,
     list_prediction_requests,
@@ -452,3 +453,37 @@ def read_acquisition_plan() -> AcquisitionPlanResponse:
             for c in plan.countries
         ],
     )
+
+
+@router.get(
+    "/lab/{place}",
+    summary="Climate lab: one day in one place at 10 km and at 100 m (local)",
+)
+def read_climate_lab(
+    place: str,
+    day: Annotated[date | None, Query(alias="date")] = None,
+    variable: Annotated[
+        str, Query(pattern=r"^temperature_2m(_min|_max)?$")
+    ] = "temperature_2m",
+) -> JSONResponse:
+    if not lab.enabled():
+        raise HTTPException(status_code=404, detail="CLIMATE_LAB_OFF")
+    chosen = day or lab.default_day()
+    try:
+        result = lab.build(place, chosen, variable)
+    except KeyError as error:
+        raise HTTPException(
+            status_code=404, detail="CLIMATE_LAB_PLACE_UNKNOWN"
+        ) from error
+    except DownscalingUnavailable as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    window = lab.available_days()
+    body = {
+        **result.__dict__,
+        "date": chosen.isoformat(),
+        "places": lab.places(),
+        "window": (
+            None if window is None else [window[0].isoformat(), window[1].isoformat()]
+        ),
+    }
+    return JSONResponse(body)

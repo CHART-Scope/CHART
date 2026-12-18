@@ -467,6 +467,27 @@ OPERATION_DOCUMENTATION: dict[
             )
         },
     ),
+    ("get", "/climate/lab/{place}"): OperationDocumentation(
+        summary="Climate lab: one day in one place at 10 km and at 100 m (local)",
+        description=(
+            "Local design work, off unless CHART_CLIMATE_LAB=1 (404 otherwise). "
+            "For one of the lab places (bhopal, elgeyo-marakwet) and one day: the "
+            "Expert Analytics 100 m grid of the place's sub-regions, mosaicked and "
+            "sent as a compact raster in Celsius; the ERA5-Land cells under it, "
+            "averaged over the UTC day from CHART's own downloader when a Copernicus "
+            "key or mirror copy is available, else null with the reason; the "
+            "100 m minus 10 km difference raster; the sub-region outlines; the "
+            "means, ranges and spread; and a north to south profile through the "
+            "place. Public and unauthenticated because it never runs on a public "
+            "deployment. Nothing is stored beyond cached NetCDF files."
+        ),
+        success_responses={
+            "200": (
+                "The two grids, the difference, the outlines, statistics and the "
+                "profile for the place and day, with the service's date window."
+            )
+        },
+    ),
     ("get", "/climate/acquisition-plan"): OperationDocumentation(
         summary="The Copernicus requests the scheduled acquisition job should make",
         description=(
