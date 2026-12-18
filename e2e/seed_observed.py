@@ -107,21 +107,6 @@ def main() -> None:
                     unit="degC",
                 )
             )
-        # The daily-temperature panel's window: the weeks the Expert Analytics
-        # downscaled service also covers, so the two series can be compared.
-        for place in (KENYA, "geo-in-madhya-pradesh-division-bhopal"):
-            for offset in range(38):
-                day = date(2026, 11, 5) + timedelta(days=offset)
-                session.add(
-                    DistrictClimateDay(
-                        admin_unit_id=units[place].id,
-                        climate_run_id=run.id,
-                        period_date=day,
-                        variable="tmax_c",
-                        value=28.0 + (offset % 7) * 0.5,
-                        unit="degC",
-                    )
-                )
         for path in (
             "lbw/model-release.mp.compact.review.json",
             "under_five_mortality/model-release.mp.review.json",

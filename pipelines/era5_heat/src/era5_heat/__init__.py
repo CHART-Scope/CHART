@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import hashlib
+import math
 import json
 import os
 import time
@@ -25,13 +26,13 @@ from .aggregate import (
 )
 from .cds_client import (
     DATASET,
+    DATASETS,
     LAND_DATASET,
     VARIABLE,
     BBox,
     download_metadata,
     download_years,
     validate_bbox,
-    acquisition_bbox,
 )
 from .districts import PRESETS, District
 from .fixtures import fixture_demo
@@ -280,11 +281,23 @@ def compute_heat_series_for_areas(
     if not 1 <= worker_count <= 8:
         raise ValueError("max_workers must be between 1 and 8")
 
-    requested_box = acquisition_bbox(bbox, dataset)
+    # CDS clips by grid-cell centres. One native ERA5 cell around the outline,
+    # snapped outward to the 0.25 deg grid, makes every intersecting footprint
+    # available (overlap areas, and centre areas too small to hold a centre),
+    # and keeps the request - so its cache key - stable as areas are added.
+    north, west, south, east = bbox
+    cell = DATASETS[dataset]
+    steps = round(1 / cell)
+    acquisition_bbox = (
+        min(90.0, round(math.ceil(north * steps) / steps + cell, 4)),
+        max(-180.0, round(math.floor(west * steps) / steps - cell, 4)),
+        max(-90.0, round(math.floor(south * steps) / steps - cell, 4)),
+        min(180.0, round(math.ceil(east * steps) / steps + cell, 4)),
+    )
     t_start = time.monotonic()
     downloads = download_years(
         year_list,
-        requested_box,
+        acquisition_bbox,
         dataset=dataset,
         cache_dir=cache_dir,
         months_by_year=months_by_year,
@@ -396,7 +409,7 @@ def compute_heat_series_for_areas(
                 "data_status": "observed_reanalysis",
                 "district": area.name,
                 "bbox": list(bbox),
-                "acquisition_bbox": list(requested_box),
+                "acquisition_bbox": list(acquisition_bbox),
                 "bbox_order": "north,west,south,east",
                 "aggregation_method": methods.get(area.id, area.aggregation_method),
                 "boundary_sha256": hashlib.sha256(
