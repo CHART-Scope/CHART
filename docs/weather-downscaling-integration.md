@@ -5,6 +5,13 @@ Absorbing Expert Analytics' `chart_weather` (private repo, commit `fcdbdc5`,
 infrastructure proposal. For the call with Anna. Findings only, no code yet;
 paths are in the Expert Analytics repository.
 
+> Status, 18 December 2026: the dashboard reads the live Expert Analytics API
+> for a source switch on daily temperature (see
+> [observed climate](observed-climate.md#downscaled-comparison-on-the-dashboard)).
+> The daily acquisition job for CHART's own ERA5 mirror runs on GitHub Actions
+> (`.github/workflows/acquire-climate.yml`), the shape the downscaling job
+> will follow.
+
 ## 1. Store portability
 
 The daily store already goes through obstore and Zarr v3; the static layers

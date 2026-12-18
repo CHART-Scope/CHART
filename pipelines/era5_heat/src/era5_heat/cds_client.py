@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import logging
 import os
 import secrets
@@ -73,6 +74,22 @@ def build_request(
         "format": "netcdf",
         "download_format": "unarchived",
     }
+
+
+def acquisition_bbox(bbox: BBox, dataset: str = DATASET) -> BBox:
+    """The box actually requested for ``bbox``: one native cell around the
+    outline, snapped outward to the dataset's grid. CDS clips by cell centres,
+    so this keeps every intersecting footprint available, and the request
+    (hence its cache key) stays the same as areas are added inside it."""
+    north, west, south, east = bbox
+    cell = DATASETS[dataset]
+    steps = round(1 / cell)
+    return (
+        min(90.0, round(math.ceil(north * steps) / steps + cell, 4)),
+        max(-180.0, round(math.floor(west * steps) / steps - cell, 4)),
+        max(-90.0, round(math.floor(south * steps) / steps - cell, 4)),
+        min(180.0, round(math.ceil(east * steps) / steps + cell, 4)),
+    )
 
 
 def cache_key(

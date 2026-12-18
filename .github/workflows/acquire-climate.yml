@@ -1,0 +1,60 @@
+name: Acquire climate
+
+# Fills the ERA5 mirror in the model bucket from Copernicus so the worker on
+# the host finds its months there instead of waiting in the Copernicus queue
+# (docs/data-pipeline.md). The running CHART publishes the plan: which boxes,
+# dataset and months, with each request's cache key.
+#
+# GitHub only schedules workflows from the default branch (main), but the app
+# is developed on dev, so the run uses dev's code. Keep this file identical
+# on main and dev.
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: acquire-climate
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  acquire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      PUBLIC_ORIGIN: ${{ vars.PUBLIC_ORIGIN }}
+      MODEL_BUCKET: ${{ vars.AWS_MODEL_BUCKET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - run: python -m pip install ./pipelines/era5_heat
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ vars.AWS_CLIMATE_ACQUIRE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Download what the mirror is missing
+        env:
+          CDSAPI_URL: https://cds.climate.copernicus.eu/api
+          CDSAPI_KEY: ${{ secrets.CDSAPI_KEY }}
+        run: |
+          python -m era5_heat.mirror \
+            --plan "$PUBLIC_ORIGIN/chart-core/climate/acquisition-plan" \
+            --bucket "s3://$MODEL_BUCKET/era5-cache" | tee acquisition.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: acquisition-summary
+          path: acquisition.json
+          retention-days: 30

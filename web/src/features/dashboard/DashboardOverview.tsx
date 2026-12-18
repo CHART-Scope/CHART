@@ -5,6 +5,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 
 import { Button } from "@/components/Button";
+import { DailyTemperaturePanel } from "@/features/dashboard/DailyTemperaturePanel";
 import { ScienceVideo } from "@/features/dashboard/ScienceVideo";
 import { useSession } from "@/features/auth/WorkspaceSession";
 import {
@@ -518,6 +519,11 @@ function Dashboard({
           This model is available, but its dashboard visualization is not yet installed.
         </section>
       )}
+
+      <DailyTemperaturePanel
+        geographyId={displayedAdminUnit ?? geographyId}
+        accessToken={session.accessToken}
+      />
 
       <RecommendedActionsPanel
         geographyId={geographyId}
