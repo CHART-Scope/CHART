@@ -206,7 +206,7 @@ e2e-era5:
 .PHONY: e2e-infra
 e2e-infra:
 	mkdir -p outputs/e2e/infra
-	$(VENV_PYTHON) -m pytest e2e/test_private_buckets_live.py e2e/test_edge_live.py -q --junitxml=outputs/e2e/infra/junit.xml
+	$(VENV_PYTHON) -m pytest e2e/test_private_buckets_live.py e2e/test_edge_live.py e2e/test_acquisition_live.py -q --junitxml=outputs/e2e/infra/junit.xml
 
 e2e-web:
 	$(NPM) run e2e:web

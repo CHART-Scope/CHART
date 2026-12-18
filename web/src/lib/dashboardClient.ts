@@ -275,3 +275,42 @@ export async function fetchRiskMap(
   if (!response.ok) throw new Error(await readDashboardError(response));
   return (await response.json()) as MapResponse;
 }
+
+export type DailyTemperatureResponse = {
+  geography_id: string;
+  name: string;
+  start: string;
+  end: string;
+  unit: string;
+  era5: {
+    variable: string;
+    label: string;
+    source: string;
+    days: { date: string; tmax_c: number }[];
+  };
+  downscaled: {
+    variable: string;
+    label: string;
+    source: string;
+    status: string;
+    sub_regions: number;
+    days: { date: string; mean_c: number; min_c: number; max_c: number }[];
+  } | null;
+  downscaled_unavailable: string | null;
+};
+
+/** The last weeks of daily temperature for a place from ERA5 and from the
+ * Expert Analytics downscaled service, for the dashboard's source switch. */
+export async function fetchDailyTemperature(
+  geographyId: string,
+  accessToken: string | null | undefined,
+  signal?: AbortSignal,
+  days = 42,
+): Promise<DailyTemperatureResponse> {
+  const response = await authFetch(
+    `/api/chart/climate/daily-temperature/${encodeURIComponent(geographyId)}?days=${days}`,
+    { accessToken, signal },
+  );
+  if (!response.ok) throw new Error(await readDashboardError(response));
+  return (await response.json()) as DailyTemperatureResponse;
+}

@@ -148,6 +148,24 @@ every estimate without validation. No scorer, the VRA or the top-up reads
 health estimates to ERA5-Land needs the modelling team to refit or
 recalibrate, then a measured comparison.
 
+## Downscaled comparison on the dashboard
+
+The dashboard's "Daily temperature" panel shows the last six weeks for the
+selected place with a switch between two sources: CHART's ERA5 daily maximum
+(`district_climate_day`, variable `tmax_c`) and the Expert Analytics
+downscaled series, read live from that service by
+`GET /climate/daily-temperature/{geography_id}`. The service's regions are
+Kenya constituencies and Madhya Pradesh sub-districts, so a county or
+district is the pixel-weighted mean of its sub-regions; the map of parents to
+region ids is `core/chart/climate/expert_analytics_regions.json`, derived
+from the service's own region files. The downscaled series is the daily
+maximum once the service publishes it and the daily mean until then; values
+arrive in Kelvin and are shown in Celsius with the service's provisional or
+final status. `EXPERT_ANALYTICS_API_URL` names the service (set in
+`infra/aws/docker-compose.yml`); unset, the switch is disabled and the panel
+says why. Nothing from the service is stored. Live check:
+`e2e/daily-temperature-live.spec.ts` in `make e2e-outlook`.
+
 ## Sharing the downloads
 
 A maintainer with bucket write access can publish the retained grids so other
