@@ -27,7 +27,7 @@ import pytest
 import xarray as xr
 from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
 
-from era5_heat.cds_client import _mirror_s3_copy, acquisition_bbox, cache_key
+from era5_heat.cds_client import DATASETS, _mirror_s3_copy, acquisition_bbox, cache_key
 from era5_heat.mirror import fill, planned_requests
 
 PUBLIC = os.environ.get(
@@ -67,7 +67,11 @@ def test_the_plan_names_every_country_with_grid_snapped_boxes_and_matching_keys(
         box = country["bbox"]
         ordered = (box["north"], box["west"], box["south"], box["east"])
         # Snapped outward to the native grid, so the key never moves as areas are added.
-        assert acquisition_bbox(ordered, country["dataset"]) == ordered
+        cell = DATASETS[country["dataset"]]
+        assert all(abs(edge / cell - round(edge / cell)) < 1e-9 for edge in ordered)
+        assert (
+            acquisition_bbox(ordered, country["dataset"]) != ordered
+        )  # one cell wider
         for item in country["requests"]:
             assert item["cache_key"] == cache_key(
                 item["year"], ordered, tuple(item["months"]), country["dataset"]
