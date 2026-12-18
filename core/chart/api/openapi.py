@@ -445,48 +445,6 @@ OPERATION_DOCUMENTATION: dict[
             )
         },
     ),
-    ("get", "/climate/daily-temperature/{geography_id}"): OperationDocumentation(
-        summary="Daily temperature for a place: ERA5 beside the downscaled series",
-        description=(
-            "Two daily temperature series for one place over the last days "
-            "(default 42, at most 120, ending at end or today): the ERA5 daily "
-            "maximum CHART ingested for the place's admin unit, and the Expert "
-            "Analytics downscaled series read live from that service, where a "
-            "Kenyan county or Madhya Pradesh district is the pixel-weighted mean "
-            "of its constituencies or sub-districts. The downscaled series is the "
-            "daily maximum when the service publishes it and the daily mean "
-            "otherwise, in Celsius, with its provisional or final status. When "
-            "the service is off, unknown for the place or unreachable, "
-            "downscaled is null and downscaled_unavailable says why. Requires "
-            "risk read at the geography path."
-        ),
-        success_responses={
-            "200": (
-                "Both series with their dates in Celsius, the place name and "
-                "window, and the reason when the downscaled series is missing."
-            )
-        },
-    ),
-    ("get", "/climate/acquisition-plan"): OperationDocumentation(
-        summary="The Copernicus requests the scheduled acquisition job should make",
-        description=(
-            "Public. For every country with configured areas: the dataset, the "
-            "one bounding box the worker requests (the country envelope snapped "
-            "outward to the grid), and the recent complete months the automatic "
-            "top-up looks for, grouped by year with the cache key of each "
-            "request. A job running outside the host (era5_heat.mirror on "
-            "GitHub Actions) downloads what is missing from the ERA5 mirror in "
-            "the bucket under exactly these keys, so the worker's next pull is a "
-            "mirror hit. Contains no credentials; bounding boxes of countries "
-            "are public knowledge."
-        ),
-        success_responses={
-            "200": (
-                "The plan: generation date, publication lag, months, and per "
-                "country the dataset, bounding box and keyed requests."
-            )
-        },
-    ),
     ("get", "/heat-outlook/{geography_id}/observed"): OperationDocumentation(
         summary="Score an observed month for a Kenyan place from ERA5",
         description=(

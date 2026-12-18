@@ -8,14 +8,14 @@ version = "0.1.0"
 description = "CHART Python core shared modules (schema owner for SQLAlchemy)."
 requires-python = ">=3.11"
 dependencies = [
-  "certifi>=2024.8.30",
+  "certifi>=2024.12.14",
   "sqlalchemy>=2.0",
   "psycopg[binary]>=3.1",
   "alembic>=1.13",
-  "geoalchemy2>=0.15",
+  "geoalchemy2>=0.21.0",
   "fastapi>=0.115",
   "httpx>=0.27",
-  "PyJWT[crypto]>=2.9",
+  "PyJWT[crypto]>=2.15.1",
   "uvicorn[standard]>=0.30",
   "openpyxl>=3.1",
   # Private buckets: the action feed and the model bucket are read with the
@@ -37,7 +37,7 @@ chart-load-vra = "chart.vra.load:main"
 
 [project.optional-dependencies]
 bedrock = ["boto3>=1.34"]
-handover = ["numpy>=1.26", "xarray>=2024.1", "netCDF4>=1.6", "geopandas>=1.0", "pyproj>=3.6", "shapely>=2.0"]
+handover = ["numpy>=1.26", "xarray>=2024.1", "netCDF4>=1.6", "geopandas>=1.2.1", "pyproj>=3.6", "shapely>=2.0"]
 dev = [
   "black==25.1.0",
   "httpx>=0.27",
@@ -54,6 +54,6 @@ include = ["chart*"]
 "chart.actions" = ["actions.json"]
 "chart.learning" = ["seed.json"]
 "chart.heat_outlook" = ["releases/*/*.json", "releases/*/*.csv"]
-"chart.climate" = ["heat_seasons.json", "expert_analytics_regions.json"]
+"chart.climate" = ["heat_seasons.json"]
 "chart.vra" = ["catalogue.json"]
 "chart.population" = ["worldpop_2025.json"]

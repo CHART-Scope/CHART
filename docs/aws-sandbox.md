@@ -23,20 +23,6 @@ Manager, so there is no SSH key anywhere. Repository variables:
 | `AWS_RUNTIME_ENV_SECRET` | `terraform output runtime_env_secret` |
 | `PUBLIC_ORIGIN` | `https://chartforclimateaction.org` |
 | `AWS_REGION` | `eu-north-1` |
-| `AWS_CLIMATE_ACQUIRE_ROLE_ARN` | `terraform output climate_acquirer_role_arn` (the `Acquire climate` workflow) |
-| `AWS_MODEL_BUCKET` | the model bucket, `chart-predictive-models` here |
-
-The `Acquire climate` workflow (04:00 UTC daily) fills the ERA5 mirror in the
-model bucket from Copernicus so the worker on the host never waits in the
-Copernicus queue ([data pipeline](data-pipeline.md)). It needs the repository
-secret `CDSAPI_KEY`, the same Copernicus key the host uses. Copy it from the
-runtime secret without printing it:
-
-```sh
-aws secretsmanager get-secret-value --secret-id chart/sandbox/env \
-  --query SecretString --output text | grep '^CDSAPI_KEY=' | cut -d= -f2- \
-  | gh secret set CDSAPI_KEY
-```
 
 To post merges to Slack, add a repository secret `SLACK_WEBHOOK_URL`: an
 incoming webhook from the Chart-MVP Slack app (api.slack.com/apps →

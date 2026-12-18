@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from datetime import date, timedelta
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
@@ -10,32 +10,21 @@ from pydantic import BaseModel, Field
 
 from sqlalchemy import select
 
-from chart.shared.db.models import AdminUnit, AppGeography
+from chart.shared.db.models import AppGeography
 from chart.shared.db.session import get_session_factory
 from chart.shared.outcomes import DEFAULT_OUTCOME
 
 from chart.access.guards import can, require_capability, require_somewhere
 from chart.access.resources import country_path, owning_departments
 from chart.auth.schemas import CurrentUserContext
-from chart.auth.service import require_current_user, require_reader
-from chart.risk.routes import _require_read_access as require_read_access
+from chart.auth.service import require_current_user
 
-from .acquisition import build_plan
-from .downscaled import DownscalingUnavailable, fetch_downscaled, load_era5_days
 from .requests import (
     get_prediction_request,
     list_prediction_requests,
     submit_prediction,
 )
 from .schemas import (
-    AcquisitionPlanResponse,
-    CountryPlanOut,
-    DailyTemperatureResponse,
-    DownscaledDailySeries,
-    DownscaledDayOut,
-    Era5DailySeries,
-    Era5Day,
-    PlannedRequestOut,
     ErrorResponse,
     PlaceListResponse,
     PlanningOptionsResponse,
@@ -367,88 +356,3 @@ def _requested_months(raw: list[str]) -> list[date]:
 
 def _http_error(error: ClimateServiceError) -> HTTPException:
     return HTTPException(status_code=error.status_code, detail=error.code)
-
-
-@router.get(
-    "/daily-temperature/{geography_id}",
-    response_model=DailyTemperatureResponse,
-    summary="Daily temperature for a place: ERA5 beside the downscaled series",
-)
-async def read_daily_temperature(
-    geography_id: str,
-    user: Annotated[CurrentUserContext, Depends(require_reader)],
-    days: Annotated[int, Query(ge=7, le=120)] = 42,
-    end: date | None = None,
-) -> DailyTemperatureResponse:
-    require_read_access(user, geography_id)
-    last = end or date.today()
-    first = last - timedelta(days=days - 1)
-    with get_session_factory()() as session:
-        place = session.get(AppGeography, geography_id)
-        unit = session.scalar(
-            select(AdminUnit).where(AdminUnit.app_geography_id == geography_id)
-        )
-        if place is None or unit is None:
-            raise HTTPException(status_code=404, detail="NO_ADMIN_UNIT_FOR_GEOGRAPHY")
-        era5 = load_era5_days(session, unit.id, first, last)
-        name = place.name
-    downscaled = None
-    unavailable = None
-    try:
-        series = await fetch_downscaled(name, first, last)
-        downscaled = DownscaledDailySeries(
-            variable=series.variable,
-            label=(
-                "Downscaled daily maximum"
-                if series.variable.endswith("_max")
-                else "Downscaled daily mean"
-            ),
-            status=series.status,
-            sub_regions=series.sub_regions,
-            days=[
-                DownscaledDayOut(
-                    date=d.date, mean_c=d.mean_c, min_c=d.min_c, max_c=d.max_c
-                )
-                for d in series.days
-            ],
-        )
-    except DownscalingUnavailable as error:
-        unavailable = str(error)
-    return DailyTemperatureResponse(
-        geography_id=geography_id,
-        name=name,
-        start=first,
-        end=last,
-        era5=Era5DailySeries(days=[Era5Day(date=d, tmax_c=v) for d, v in era5]),
-        downscaled=downscaled,
-        downscaled_unavailable=unavailable,
-    )
-
-
-@router.get(
-    "/acquisition-plan",
-    response_model=AcquisitionPlanResponse,
-    summary="The Copernicus requests the scheduled acquisition job should make",
-)
-def read_acquisition_plan() -> AcquisitionPlanResponse:
-    with get_session_factory()() as session:
-        plan = build_plan(session)
-    return AcquisitionPlanResponse(
-        generated_on=plan.generated_on,
-        lag_days=plan.lag_days,
-        months=plan.months,
-        countries=[
-            CountryPlanOut(
-                country_code=c.country_code,
-                dataset=c.dataset,
-                bbox=c.bbox,
-                requests=[
-                    PlannedRequestOut(
-                        year=r.year, months=r.months, cache_key=r.cache_key
-                    )
-                    for r in c.requests
-                ],
-            )
-            for c in plan.countries
-        ],
-    )

@@ -6,14 +6,13 @@ database backup, the role GitHub Actions uses to publish the action feed,
 and three account-wide guardrails. The host itself and the compose stack are
 set up as described in [`../README.md`](../README.md).
 
-| File             | Creates                                                                                                         |
-| ---------------- | --------------------------------------------------------------------------------------------------------------- |
-| `buckets.tf`     | Buckets for models, the action feed, the agent corpus and backups: private, versioned, encrypted                |
-| `host.tf`        | The host's IAM role and its S3 permissions; the 02:00 UTC backup run through SSM                                |
-| `github.tf`      | The OIDC role the `publish-actions` workflow assumes, trusted for one repository and branch list                |
-| `acquisition.tf` | The OIDC role the `acquire-climate` workflow assumes: read and write on the model bucket's `era5-cache/` prefix |
-| `account.tf`     | Account-level Block Public Access, EBS encryption by default, GuardDuty                                         |
-| `variables.tf`   | Everything that differs between deployments                                                                     |
+| File           | Creates                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| `buckets.tf`   | Buckets for models, the action feed, the agent corpus and backups: private, versioned, encrypted |
+| `host.tf`      | The host's IAM role and its S3 permissions; the 02:00 UTC backup run through SSM                 |
+| `github.tf`    | The OIDC role the `publish-actions` workflow assumes, trusted for one repository and branch list |
+| `account.tf`   | Account-level Block Public Access, EBS encryption by default, GuardDuty                          |
+| `variables.tf` | Everything that differs between deployments                                                      |
 
 ## Before you start
 
@@ -59,9 +58,6 @@ creating duplicates.
   [`../README.md`](../README.md).
 - Set the output `actions_publisher_role_arn` as the repository variable
   `AWS_ACTIONS_PUBLISH_ROLE_ARN` so the feed workflow can sign in.
-- Set `climate_acquirer_role_arn` as `AWS_CLIMATE_ACQUIRE_ROLE_ARN` and the
-  model bucket name as `AWS_MODEL_BUCKET` so the daily acquisition workflow can
-  fill the ERA5 mirror; it also needs the repository secret `CDSAPI_KEY`.
 - `make e2e-infra` from the repository root checks the result: anonymous
   reads are refused and credentialed reads succeed.
 
