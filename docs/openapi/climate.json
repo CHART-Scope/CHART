@@ -956,6 +956,105 @@
         }
       }
     },
+    "/climate/daily-temperature/{geography_id}": {
+      "get": {
+        "tags": [
+          "climate"
+        ],
+        "summary": "Daily temperature for a place: ERA5 beside the downscaled series",
+        "operationId": "read_daily_temperature_climate_daily_temperature__geography_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "geography_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Geography Id"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 120,
+              "minimum": 7,
+              "default": 42,
+              "title": "Days"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Both series with their dates in Celsius, the place name and window, and the reason when the downscaled series is missing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyTemperatureResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Two daily temperature series for one place over the last days (default 42, at most 120, ending at end or today): the ERA5 daily maximum CHART ingested for the place's admin unit, and the Expert Analytics downscaled series read live from that service, where a Kenyan county or Madhya Pradesh district is the pixel-weighted mean of its constituencies or sub-districts. The downscaled series is the daily maximum when the service publishes it and the daily mean otherwise, in Celsius, with its provisional or final status. When the service is off, unknown for the place or unreachable, downscaled is null and downscaled_unavailable says why. Requires risk read at the geography path."
+      }
+    },
+    "/climate/acquisition-plan": {
+      "get": {
+        "tags": [
+          "climate"
+        ],
+        "summary": "The Copernicus requests the scheduled acquisition job should make",
+        "operationId": "read_acquisition_plan_climate_acquisition_plan_get",
+        "responses": {
+          "200": {
+            "description": "The plan: generation date, publication lag, months, and per country the dataset, bounding box and keyed requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcquisitionPlanResponse"
+                }
+              }
+            }
+          }
+        },
+        "description": "Public. For every country with configured areas: the dataset, the one bounding box the worker requests (the country envelope snapped outward to the grid), and the recent complete months the automatic top-up looks for, grouped by year with the cache key of each request. A job running outside the host (era5_heat.mirror on GitHub Actions) downloads what is missing from the ERA5 mirror in the bucket under exactly these keys, so the worker's next pull is a mirror hit. Contains no credentials; bounding boxes of countries are public knowledge."
+      }
+    },
     "/setup": {
       "get": {
         "tags": [
@@ -5918,6 +6017,41 @@
         ],
         "title": "AccessCheck"
       },
+      "AcquisitionPlanResponse": {
+        "properties": {
+          "generated_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Generated On"
+          },
+          "lag_days": {
+            "type": "integer",
+            "title": "Lag Days"
+          },
+          "months": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Months"
+          },
+          "countries": {
+            "items": {
+              "$ref": "#/components/schemas/CountryPlanOut"
+            },
+            "type": "array",
+            "title": "Countries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated_on",
+          "lag_days",
+          "months",
+          "countries"
+        ],
+        "title": "AcquisitionPlanResponse"
+      },
       "ActionContent": {
         "properties": {
           "id": {
@@ -7810,6 +7944,40 @@
         ],
         "title": "CountryCoverage"
       },
+      "CountryPlanOut": {
+        "properties": {
+          "country_code": {
+            "type": "string",
+            "title": "Country Code"
+          },
+          "dataset": {
+            "type": "string",
+            "title": "Dataset"
+          },
+          "bbox": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Bbox"
+          },
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedRequestOut"
+            },
+            "type": "array",
+            "title": "Requests"
+          }
+        },
+        "type": "object",
+        "required": [
+          "country_code",
+          "dataset",
+          "bbox",
+          "requests"
+        ],
+        "title": "CountryPlanOut"
+      },
       "Coverage": {
         "properties": {
           "hazard": {
@@ -8118,6 +8286,67 @@
         "title": "CurrentUserContext",
         "description": "The signed-in person: who Keycloak says they are, and what CHART's\ndatabase says they may do (``access``, never serialised)."
       },
+      "DailyTemperatureResponse": {
+        "properties": {
+          "geography_id": {
+            "type": "string",
+            "title": "Geography Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit",
+            "default": "C"
+          },
+          "era5": {
+            "$ref": "#/components/schemas/Era5DailySeries"
+          },
+          "downscaled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DownscaledDailySeries"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "downscaled_unavailable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Downscaled Unavailable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "geography_id",
+          "name",
+          "start",
+          "end",
+          "era5",
+          "downscaled"
+        ],
+        "title": "DailyTemperatureResponse"
+      },
       "DepartmentCreate": {
         "properties": {
           "name": {
@@ -8290,6 +8519,76 @@
         "title": "Document",
         "description": "A PDF, with a picture of its first page when Airtable made one."
       },
+      "DownscaledDailySeries": {
+        "properties": {
+          "variable": {
+            "type": "string",
+            "title": "Variable"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "Expert Analytics downscaling"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "sub_regions": {
+            "type": "integer",
+            "title": "Sub Regions"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DownscaledDayOut"
+            },
+            "type": "array",
+            "title": "Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "variable",
+          "label",
+          "status",
+          "sub_regions",
+          "days"
+        ],
+        "title": "DownscaledDailySeries"
+      },
+      "DownscaledDayOut": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "mean_c": {
+            "type": "number",
+            "title": "Mean C"
+          },
+          "min_c": {
+            "type": "number",
+            "title": "Min C"
+          },
+          "max_c": {
+            "type": "number",
+            "title": "Max C"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "mean_c",
+          "min_c",
+          "max_c"
+        ],
+        "title": "DownscaledDayOut"
+      },
       "Driver": {
         "properties": {
           "code": {
@@ -8317,6 +8616,56 @@
           "normalised"
         ],
         "title": "Driver"
+      },
+      "Era5DailySeries": {
+        "properties": {
+          "variable": {
+            "type": "string",
+            "title": "Variable",
+            "default": "tmax_c"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": "ERA5 daily maximum"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "Copernicus ERA5, ingested by CHART"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/Era5Day"
+            },
+            "type": "array",
+            "title": "Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days"
+        ],
+        "title": "Era5DailySeries"
+      },
+      "Era5Day": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "tmax_c": {
+            "type": "number",
+            "title": "Tmax C"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "tmax_c"
+        ],
+        "title": "Era5Day"
       },
       "ErfParametersPublished": {
         "properties": {
@@ -13010,6 +13359,32 @@
         ],
         "title": "PlanSignals",
         "description": "Deterministic reading of the figure that recommendations are keyed on.\n\n``risk_level``: ``elevated`` when the ratio's 95% CI lies above 1,\n``possible`` when only the central estimate does (or a share is reported\nwithout a ratio), ``not_detected`` when the central ratio is at or below 1,\n``unknown`` without a figure. ``timing``: a projection plans ahead of the\nheat season; an observed month inside the official season is ``during``,\nup to two months after it ``after``, otherwise ``before``."
+      },
+      "PlannedRequestOut": {
+        "properties": {
+          "year": {
+            "type": "integer",
+            "title": "Year"
+          },
+          "months": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Months"
+          },
+          "cache_key": {
+            "type": "string",
+            "title": "Cache Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "year",
+          "months",
+          "cache_key"
+        ],
+        "title": "PlannedRequestOut"
       },
       "PlanningOptionsResponse": {
         "properties": {

@@ -60,3 +60,8 @@ output "dns_records_to_create" {
     }],
   )
 }
+
+output "climate_acquirer_role_arn" {
+  description = "Set as the AWS_CLIMATE_ACQUIRE_ROLE_ARN repository variable."
+  value       = aws_iam_role.climate_acquirer.arn
+}

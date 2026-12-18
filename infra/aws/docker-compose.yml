@@ -13,6 +13,8 @@ x-python-environment: &python-environment
   KEYCLOAK_REALM: chart
   CHART_WEB_ORIGIN: ${PUBLIC_ORIGIN}
   CHART_CORS_ORIGINS: ${PUBLIC_ORIGIN}
+  # Expert Analytics downscaled climate, read live for the dashboard comparison.
+  EXPERT_ANALYTICS_API_URL: ${EXPERT_ANALYTICS_API_URL-https://chart-weather-api.icyriver-93a61dc7.norwayeast.azurecontainerapps.io}
   CHART_BOOTSTRAP_TOKEN: ${CHART_BOOTSTRAP_TOKEN:?set CHART_BOOTSTRAP_TOKEN in .env.prod}
   CHART_REQUIRE_ACTIVE_MODEL: "1"
   CHART_ENABLE_REVIEW_MODELS: ${CHART_ENABLE_REVIEW_MODELS:-true}
