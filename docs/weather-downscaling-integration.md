@@ -12,6 +12,29 @@ paths are in the Expert Analytics repository.
 > (`.github/workflows/acquire-climate.yml`), the shape the downscaling job
 > will follow.
 
+## 0. Climate lab (local)
+
+A local page reproduces canvas boards 36e to 36g with live data so the
+comparison can be designed before anything ships: `/climate-lab` in the web
+app and `GET /climate/lab/{place}` in core (`core/chart/climate/lab.py`).
+Both are off unless enabled. To run it:
+
+```sh
+# core, from core/
+CHART_CLIMATE_LAB=1 EXPERT_ANALYTICS_API_URL=<service url> \
+  CLIMATE_OUTPUT_DIR=../outputs/climate \
+  ../.venv/bin/python -m uvicorn chart.api.app:app --port 3210
+# web, from web/
+NEXT_PUBLIC_CLIMATE_LAB=1 CHART_PYTHON_API_INTERNAL_URL=http://127.0.0.1:3210 npm run dev
+```
+
+Open <http://localhost:3100/climate-lab> (localhost, not 127.0.0.1). The 100 m
+side comes from the Expert Analytics export endpoint per sub-region; the
+10 km side is ERA5-Land hourly through CHART's own downloader, so the first
+build of a place and day waits in the Copernicus queue (about a minute) and
+needs a Copernicus key (`~/.cdsapirc` or `CDSAPI_URL`/`CDSAPI_KEY`). Places:
+Bhopal and Elgeyo-Marakwet; outlines in `lab_outlines.json`.
+
 ## 1. Store portability
 
 The daily store already goes through obstore and Zarr v3; the static layers
