@@ -3,7 +3,7 @@
 Absorbing Expert Analytics' `chart_weather` (private repo, commit `fcdbdc5`,
 2 Dec 2026, v0.2.5) into CHART's AWS deployment as drawn in Figure 3 of the
 infrastructure proposal. For the call with Anna. Findings only, no code yet;
-paths are in their repository.
+paths are in the Expert Analytics repository.
 
 ## 1. Store portability
 
@@ -51,8 +51,8 @@ directly, keyed by the region file each falls in. Cheapest shape: one
 whole-grid compute per region, day and variable, every polygon
 zonal-statted from the same blocks. Issue #156's figure (a constituency over
 5 years in 8.3 s) implies seconds per Kenya day and variable, and tens of
-CPU-hours for a backfill to 1981. Provenance difference to record: their
-statistic is the mean of 100 m pixels with centres inside the polygon;
+CPU-hours for a backfill to 1981. Provenance difference to record: the Expert
+Analytics statistic is the mean of 100 m pixels with centres inside the polygon;
 CHART's ERA5 means use cell-centre or overlap weights
 (`climate/country_pull.py`).
 
@@ -65,7 +65,7 @@ CHART's ERA5 means use cell-centre or overlap weights
 - Image built here for linux/amd64: 782 MB, 633 MB of it the virtualenv.
 - Memory (issue #175, 2 CPUs): point and one-day region requests are small,
   0.03 to 1.3 s; a 31-day region series peaks at 1.17 GB; the largest export
-  1.58 GB; three at once 3.1 GB. Their test container is 1.5 vCPU / 3 GiB,
+  1.58 GB; three at once 3.1 GB. The Expert Analytics test container is 1.5 vCPU / 3 GiB,
   `climate_bulk_slots = 1`. `serving._INPUTS` keeps CHELSA resident (110 MB
   per variable for Kenya): about 1 GB steady RSS when warm.
 - Sizing: 1 vCPU, 2 GiB reservation, 3 GiB limit, bulk slots at 1. The
@@ -83,7 +83,7 @@ Changes: swap the environment and Azure variables for
 `aws-actions/configure-aws-credentials` (role trusted to CHART-Scope/CHART,
 eu-north-1) plus `CLIMATE_STORE_URL` on the `downscale/` prefix, with an IAM
 policy limited to that prefix. The checkout step is the real decision: a
-vendored copy, a fork under CHART-Scope, or their repo with a deploy key.
+vendored copy, a fork under CHART-Scope, or the Expert Analytics repository with a deploy key.
 
 Run time: the last 23 scheduled runs took 4 to 8 minutes, one 13; a
 `--date` rerun about 3. `_github_oidc_token` re-exchanges because a run can
@@ -138,7 +138,7 @@ and carry the status (`district_climate_day.quality_status` exists).
 
 ## 7. Licence and attribution
 
-- Their code: no `LICENSE` file, `license: null` on GitHub. CHART is
+- Expert Analytics code: no `LICENSE` file, `license: null` on GitHub. CHART is
   AGPL-3.0-only, so the grant must be compatible (MIT, Apache-2.0 or AGPL)
   with an Expert Analytics AS copyright line.
 - ERA5-Land: Licence to Use Copernicus Products. "Generated using Copernicus
