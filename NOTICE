@@ -15,3 +15,9 @@ modifying that content.
 
 Unless otherwise stated, CHART documentation and project-authored source files
 are provided as part of the CHART project under the repository license.
+
+The weather downscaling service (chart_weather) is Copyright (C) 2026 Expert
+Analytics AS, licensed under the GNU Affero General Public License version
+3.0, and mirrored into this repository without modification. See
+docs/licensing.md for the data sources it derives from and their attribution
+requirements.
