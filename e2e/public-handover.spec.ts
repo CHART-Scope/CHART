@@ -13,7 +13,8 @@ for (const query of ["vra=1", "layer=vulnerability"]) {
       await expect(page.getByTestId("explore-estimate")).toBeVisible();
       await expect(page.getByRole("switch", { name: /Vulnerability/ })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "See actions" })).toHaveCount(0);
-      await expect(page.getByRole("link", { name: "Sign in to plan" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
+      await expect(page.getByTestId("explore-act")).toHaveCount(0);
       expect(reads).toEqual([]);
     },
   );
