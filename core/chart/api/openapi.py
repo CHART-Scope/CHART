@@ -212,9 +212,11 @@ OPERATION_DOCUMENTATION: dict[
     ("post", "/actions/submissions"): OperationDocumentation(
         summary="Suggest an action for review",
         description=(
-            "Accepts a public proposal (title, description and supporting "
-            "evidence) into the private Airtable review queue with status "
-            "Pending review. Nothing is published by this call: only a reviewer "
+            "Accepts a public suggestion (scope, title, summary, description, "
+            "optional country detail, tags from the action base's own options, "
+            "rationale, cost and evidence) into the private Airtable review queue "
+            "of its scope's table with status Pending review. Free-text names and "
+            "the submitter's details go only into the private reviewer note. Nothing is published by this call: only a reviewer "
             "can tag and publish it, and pending rows never enter the public feed. "
             "Disabled (503) unless the installation configures a submission token."
         ),
@@ -231,10 +233,24 @@ OPERATION_DOCUMENTATION: dict[
             "Returns the reviewed actions from the public action feed "
             "(CHART_ACTIONS_URL), or the copy bundled with CHART when the feed "
             "cannot be read. With a geography, only actions for its country are "
-            "returned, in that country's wording. Public; no sign-in required."
+            "returned, in that country's wording. With scope=generic, only the "
+            "actions for every country, in generic wording (the public action "
+            "repository). Public; no sign-in required."
         ),
         success_responses={
             "200": "The published actions, where they were read from and when they were published."
+        },
+    ),
+    ("get", "/actions/{action_id}"): OperationDocumentation(
+        summary="Read one published generic action",
+        description=(
+            "Returns one action that applies in every country, in its generic "
+            "wording, as the public action repository opens it. Country-only "
+            "actions and unpublished ids return 404 ACTION_NOT_FOUND. Public; no "
+            "sign-in required."
+        ),
+        success_responses={
+            "200": "The action's text, tags, timing, cost, references and files."
         },
     ),
     ("get", "/actions/documents/{name}"): OperationDocumentation(

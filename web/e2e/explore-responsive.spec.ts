@@ -88,12 +88,13 @@ for (const device of DEVICES) {
     } else {
       expect(panel.x + panel.width).toBeLessThanOrEqual(map.x + 1);
     }
-    const act = page.getByRole("link", { name: /Plan for/ });
-    await act.scrollIntoViewIfNeeded();
-    await expect(act).toBeInViewport();
+    // The panel scrolls to its last line (public Explore has no planning link).
+    const end = page.getByText(/They show association, not proof of cause/);
+    await end.scrollIntoViewIfNeeded();
+    await expect(end).toBeInViewport();
 
     // Layers switch with a tap; the forecast's months stay on one row.
-    await page.getByRole("tab", { name: "Next 6 months" }).click();
+    await page.getByRole("tab", { name: "Forecasted" }).click();
     const picker = page
       .getByRole("group", { name: "Forecast month" })
       .getByRole("button");

@@ -230,7 +230,7 @@ def test_no_token_or_a_failing_airtable_is_unavailable(
 
 WEB_VOCABULARY = (
     Path(__file__).resolve().parents[2]
-    / "web/src/features/actions/suggest/vocabulary.ts"
+    / "web/src/features/actionRepository/suggest/vocabulary.ts"
 )
 
 

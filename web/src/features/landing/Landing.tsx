@@ -4,10 +4,15 @@ import { useEffect, useState } from "react";
 
 import { buttonClassName } from "@/components/Button";
 import { ExplainerVideo } from "@/components/ExplainerVideo";
+import {
+  ContactDialog,
+  PublicFooter,
+  PublicHeader,
+  type ContactReason,
+} from "@/features/publicSite";
+import frame from "@/features/publicSite/PublicSite.module.css";
 import { startKeycloakSignIn, takeSignedOutReason } from "@/lib/authClient";
 import { getSetupStatus } from "@/lib/setupClient";
-import { ActionProposal } from "./ActionProposal";
-import { ContactDialog, type ContactReason } from "./ContactDialog";
 import { ArrowIcon, LineIcon } from "./landingIcons";
 import styles from "./Landing.module.css";
 
@@ -31,16 +36,25 @@ const STEPS = [
   },
 ] as const;
 
-const COMING_SOON = [
+/** The toolkit, as frame 01 lists it: the two public tools, then VRAs. */
+const TOOLS = [
   {
-    icon: "shield",
-    title: "Vulnerability & Resilience Assessments",
-    text: "Hotspot ranking and facility readiness, built on hazard, exposure, sensitivity and adaptive capacity.",
+    icon: "map",
+    title: "Climate x health modeling",
+    text: "Share of low birth weight births and under-five deaths attributable to heat, historically, today and in the future.",
+    href: "/explore",
   },
   {
     icon: "checklist",
     title: "Action repository",
-    text: "A searchable library of evidence-based, costed actions with case studies from India and Kenya.",
+    text: "A searchable library of evidence-based interventions across sectors, with implementation guidance and cost estimates.",
+    href: "/actions",
+  },
+  {
+    icon: "shield",
+    title: "Vulnerability & Resilience Assessments (VRAs)",
+    text: "A composite risk score combining hazard, exposure, sensitivity and adaptive capacity to identify who and where is most at risk.",
+    href: null,
   },
 ] as const;
 
@@ -98,13 +112,6 @@ const COALITION = [
   },
 ] as const;
 
-const RESOURCES = [
-  ["Documentation", "https://chart-scope.github.io/CHART/docs/"],
-  ["Brand Kit", "https://chart-scope.github.io/CHART/"],
-  ["GitHub", "https://github.com/CHART-Scope/CHART"],
-  ["License", "https://github.com/CHART-Scope/CHART/blob/main/LICENSE"],
-] as const;
-
 export function Landing({
   onSignIn = startKeycloakSignIn,
   setupMode = "auto",
@@ -115,7 +122,6 @@ export function Landing({
   const [mode, setMode] = useState<
     "checking" | "configured" | "required" | "unavailable"
   >(setupMode === "auto" ? "checking" : setupMode);
-  const [acceptsProposals, setAcceptsProposals] = useState(false);
   const [signedOutNotice, setSignedOutNotice] = useState<string | null>(null);
   const [contact, setContact] = useState<ContactReason | null>(null);
 
@@ -133,7 +139,6 @@ export function Landing({
       .then((status) => {
         if (cancelled) return;
         setMode(status.requiresOnboarding ? "required" : "configured");
-        setAcceptsProposals(status.actionSubmissionsEnabled === true);
       })
       .catch(() => {
         if (!cancelled) setMode("unavailable");
@@ -150,40 +155,20 @@ export function Landing({
   }
 
   return (
-    <div className={styles.page}>
-      <header className={styles.header}>
-        <nav className={styles.nav} aria-label="Main navigation">
-          <a className={styles.brand} href="/" aria-label="CHART home">
-            CHART
-          </a>
-          <div className={styles.navLinks}>
-            <a href="/explore">Climate x health risks</a>
-            <a href="#toolkit">VRAs</a>
-            <a href="#toolkit">Actions repository</a>
-          </div>
-          <div className={styles.navActions}>
-            <button
-              type="button"
-              className={buttonClassName({ variant: "secondary" })}
-              onClick={() => setContact("other")}
-            >
-              Contact us
-            </button>
-            <button
-              type="button"
-              className={buttonClassName()}
-              onClick={logIn}
-              disabled={mode === "checking"}
-            >
-              {mode === "checking"
-                ? "Please wait…"
-                : needsSetup
-                  ? "Set up CHART"
-                  : "Log in"}
-            </button>
-          </div>
-        </nav>
-      </header>
+    <div className={frame.page}>
+      <PublicHeader
+        onContact={setContact}
+        logIn={{
+          label:
+            mode === "checking"
+              ? "Please wait…"
+              : needsSetup
+                ? "Set up CHART"
+                : "Log in",
+          onClick: logIn,
+          disabled: mode === "checking",
+        }}
+      />
 
       <main className={styles.main}>
         {signedOutNotice ? (
@@ -271,42 +256,44 @@ export function Landing({
               Explore CHART publicly available core components.
             </p>
             <div className={styles.cards}>
-              <article className={`${styles.card} ${styles.cardLive}`}>
-                <span className={styles.tile}>
-                  <LineIcon name="map" />
-                </span>
-                <h3>Climate x Health risk modeling and predictions</h3>
-                <p>
-                  Heat-attributable low birth weight and under-five mortality, mapped to
-                  district level — observed and projected.
-                </p>
-                <a className={styles.textLink} href="/explore">
-                  Explore <ArrowIcon size={13} />
-                </a>
-              </article>
-              {COMING_SOON.map((tool) => (
-                <article key={tool.title} className={styles.card}>
-                  <span className={styles.soon}>Coming soon</span>
-                  <span className={`${styles.tile} ${styles.tileMuted}`}>
-                    <LineIcon name={tool.icon} />
-                  </span>
-                  <h3>{tool.title}</h3>
-                  <p>{tool.text}</p>
-                  <button
-                    type="button"
-                    className={styles.textLink}
-                    onClick={() => setContact("notify")}
-                    aria-label={`Notify me about ${tool.title}`}
+              {TOOLS.map((tool) =>
+                tool.href ? (
+                  <article
+                    key={tool.title}
+                    className={`${styles.card} ${styles.cardLive}`}
                   >
-                    Notify me <ArrowIcon size={13} />
-                  </button>
-                  {acceptsProposals && tool.icon === "checklist" && (
-                    <div className={styles.proposal}>
-                      <ActionProposal />
-                    </div>
-                  )}
-                </article>
-              ))}
+                    <span className={styles.tile}>
+                      <LineIcon name={tool.icon} />
+                    </span>
+                    <h3>{tool.title}</h3>
+                    <p>{tool.text}</p>
+                    <a
+                      className={styles.textLink}
+                      href={tool.href}
+                      aria-label={`Explore ${tool.title}`}
+                    >
+                      Explore <ArrowIcon size={13} />
+                    </a>
+                  </article>
+                ) : (
+                  <article key={tool.title} className={styles.card}>
+                    <span className={styles.soon}>Coming soon</span>
+                    <span className={`${styles.tile} ${styles.tileMuted}`}>
+                      <LineIcon name={tool.icon} />
+                    </span>
+                    <h3>{tool.title}</h3>
+                    <p>{tool.text}</p>
+                    <button
+                      type="button"
+                      className={styles.textLink}
+                      onClick={() => setContact("notify")}
+                      aria-label={`Notify me about ${tool.title}`}
+                    >
+                      Notify me <ArrowIcon size={13} />
+                    </button>
+                  </article>
+                ),
+              )}
             </div>
             <div className={styles.strip}>
               <p>
@@ -398,25 +385,7 @@ export function Landing({
         </section>
       </main>
 
-      <footer className={styles.footer}>
-        <div className={styles.footerTop}>
-          <div>
-            <a className={styles.brand} href="/" aria-label="CHART home">
-              CHART
-            </a>
-            <p>Climate &amp; Health Adaptation and Resilience Tool</p>
-          </div>
-          <nav className={styles.resources} aria-label="Resources">
-            <h2>Resources</h2>
-            {RESOURCES.map(([name, href]) => (
-              <a key={name} href={href} target="_blank" rel="noreferrer">
-                {name} <span aria-hidden="true">↗</span>
-              </a>
-            ))}
-          </nav>
-        </div>
-        <div className={styles.footerBottom}>© 2026 CHART coalition</div>
-      </footer>
+      <PublicFooter />
 
       <ContactDialog reason={contact} onClose={() => setContact(null)} />
     </div>

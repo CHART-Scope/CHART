@@ -85,6 +85,12 @@ export const LEVELS = [
   "National",
 ] as const;
 
-export const COST_LEVELS = ["No additional cost", "Low", "Medium", "High", "Variable"] as const;
+export const COST_LEVELS = [
+  "No additional cost",
+  "Low",
+  "Medium",
+  "High",
+  "Variable",
+] as const;
 
 export type Scope = "generic" | "IN" | "KE";

@@ -34,7 +34,7 @@ test("a visitor explores Kenya's observed months without signing in", async ({
   await expect(estimate).toContainText("Odds ratio 1.19");
   // Three times, as tabs; Observed is the one open.
   const tabs = page.getByRole("tablist", { name: "Time" }).getByRole("tab");
-  await expect(tabs).toHaveText(["Observed", "Next 6 months", "Projections"]);
+  await expect(tabs).toHaveText(["Observed", "Forecasted", "Projected"]);
   await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
   // Beside the figure, how firm it is: the dashboard's precision, in bars.
   const precision = estimate.getByRole("img", { name: /precision/ });
@@ -59,11 +59,12 @@ test("a visitor explores Kenya's observed months without signing in", async ({
   ).toHaveAttribute("href", /^https:\/\//);
   await expect(page.getByTestId("explore-legend")).toContainText("Observed heat share");
   await expect(page.getByTestId("explore-map").locator("canvas")).toBeVisible();
-  // The map loads once, for the month shown - not first with a default.
+  // The map loads once, for the newest month, without waiting for the
+  // panel's reads to learn which month that is.
   const mapReads = () =>
     api.requests.filter((item) => item.includes("/heat-outlook/geo-ke/observed/map"));
   await expect.poll(() => mapReads().length).toBe(1);
-  expect(mapReads()[0]).toContain("month=2026-08");
+  expect(mapReads()[0]).not.toContain("month=");
   // Explore stands on its own: no Learning Hub detour.
   await expect(
     page.getByRole("link", { name: /Learning hub|How CHART works/i }),
@@ -120,7 +121,7 @@ test("selecting a county shows its seasonal cycle and projected change", async (
   await expect(page.getByTestId("explore-projection")).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Period", exact: true })).toHaveCount(0);
 
-  await page.getByRole("tab", { name: "Projections" }).click();
+  await page.getByRole("tab", { name: "Projected" }).click();
   await expect(page.getByRole("group", { name: "Period", exact: true })).toBeVisible();
   // Past months and their pickers give way.
   await expect(page.getByRole("group", { name: "Month", exact: true })).toHaveCount(0);
@@ -180,7 +181,7 @@ test("selecting a county shows its seasonal cycle and projected change", async (
   await page.goBack();
   await expect(page.getByRole("heading", { level: 1, name: "Kajiado" })).toBeVisible();
   await expect(page).toHaveURL(/place=geo-ke-kajiado/);
-  await expect(page.getByRole("tab", { name: "Projections" })).toHaveAttribute(
+  await expect(page.getByRole("tab", { name: "Projected" })).toHaveAttribute(
     "aria-selected",
     "true",
   );
@@ -193,75 +194,61 @@ test("selecting a county shows its seasonal cycle and projected change", async (
   });
 });
 
-test("ERA5-Land temperature and heatwave days are context layers by month", async ({
+test("public Explore follows the design: heat share only, in the site's frame", async ({
   page,
 }) => {
   const { api } = await openExplore(page, "frame=geo-ke&outcome=lbw");
-  api.on(/^\/api\/chart\/heat-outlook\/geo-ke\/climate$/, (route, url) => {
-    const layer = url.searchParams.get("layer");
-    const month = url.searchParams.get("month") ?? "2026-09";
-    return json(route, {
-      ...fixtures.mapFrame,
-      outcome: "lbw",
-      month,
-      metric: `climate_${layer}`,
-      unit: layer === "tmax" ? "degC" : "days",
-      available_months: ["2026-07", "2026-08", "2026-09"],
-      source: "Copernicus ERA5-Land (0.1°), area mean of daily maxima",
-      areas: fixtures.mapFrame.areas.map((area, index) => ({
-        ...area,
-        value_percent: layer === "tmax" ? 28 + (index % 12) : index % 9,
-        missing_reason: null,
-      })),
-    });
-  });
 
-  const shows = page.getByRole("group", { name: "Map shows" });
-  await shows.getByRole("button", { name: "Temperature" }).click();
-  const legend = page.getByTestId("explore-legend");
-  await expect(legend).toContainText("Temperature");
-  await expect(legend).toContainText("33–36°");
-  // Switching layer keeps the month being viewed (Aug, from the observed layer).
-  await expect(legend).toContainText("Aug 2026 · Copernicus ERA5-Land");
-  await expect(page).toHaveURL(/map=tmax/);
-  // Its own months: the three ERA5-Land months, not the observed estimates'.
-  const monthGroup = page.getByRole("group", { name: "Month" });
-  await expect(monthGroup.getByRole("button", { name: "Sep" })).toBeEnabled();
-  await expect(monthGroup.getByRole("button", { name: "Jun" })).toBeDisabled();
-  await monthGroup.getByRole("button", { name: "Jul" }).click();
-  await expect(legend).toContainText("Jul 2026");
-  await expect
-    .poll(() => api.requests.some((item) => item.includes("layer=tmax&month=2026-07")))
-    .toBe(true);
-
-  // A shared link keeps its month (old links with "layer" too).
-  await page.goto("/explore?frame=geo-ke&outcome=lbw&layer=tmax&month=2026-08");
-  await expect(legend).toContainText("Aug 2026 · Copernicus ERA5-Land");
-  await expect(page).toHaveTitle("Explore | CHART");
-
-  await legend.getByRole("button", { name: "See info" }).click();
-  await expect(legend).toContainText("Context only");
-  await shows.getByRole("button", { name: "Heatwave days" }).click();
-  await expect(legend).toContainText("15+");
-  // The thresholds' official source, linked.
+  // Frame 02a: the public header with Explore current, then the breadcrumb.
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
   await expect(
-    legend.getByRole("link", { name: "Kenya Meteorological Department" }),
-  ).toHaveAttribute("href", /^https:\/\//);
-  // Temperature and heatwave days are past months: other times shade the heat share.
-  await page.getByRole("tab", { name: "Next 6 months" }).click();
-  await expect(shows.getByRole("button")).toHaveText(["Heat share", "Population"]);
-  await page.getByRole("tab", { name: "Observed" }).click();
-  await expect(shows.getByRole("button", { name: "Heatwave days" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
+    nav.getByRole("link", { name: "Climate x health modeling" }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("header").first()).toHaveCSS(
+    "background-color",
+    "rgb(43, 45, 49)",
   );
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveText(
+    /CHART toolkit.*Climate x health risks/,
+  );
+  // The use case, then the question the estimate answers.
+  await expect(page.getByText("Extreme heat", { exact: true })).toBeVisible();
+  await expect(page.getByText("Maternal, newborn and child health")).toBeVisible();
+  await expect(page.getByTestId("explore-question")).toHaveText(
+    "What share of low birth weight cases in Kenya may be attributable to heat exposure?",
+  );
+  await page
+    .getByRole("group", { name: "Health outcome" })
+    .getByRole("button", { name: "Under-five deaths" })
+    .click();
+  await expect(page.getByTestId("explore-question")).toContainText("under-five deaths");
+  await expect(page.getByTestId("explore-question")).toHaveCSS(
+    "font-family",
+    /Fira Sans/,
+  );
+
+  // No context layers and no planning link: the public map is the heat share.
+  await expect(page.getByRole("group", { name: "Map shows" })).toHaveCount(0);
+  await expect(page.getByTestId("explore-act")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Sign in to plan" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
+  // Old links to a context layer open the heat share instead.
+  await page.goto(
+    "/explore?frame=geo-ke&outcome=lbw&layer=tmax&map=population&month=2026-08",
+  );
+  const legend = page.getByTestId("explore-legend");
+  await expect(legend).toContainText("Observed heat share");
+  await expect(legend).toContainText("Aug 2026 · Copernicus ERA5");
+  await expect(page).toHaveTitle("Explore | CHART");
+  expect(api.requests.some((item) => /\/climate\?|layer=tmax/.test(item))).toBe(false);
+  expect(api.requests.some((item) => item.includes("measure=under5"))).toBe(false);
   await page.screenshot({
-    path: "../outputs/e2e/web/explore-temperature.png",
+    path: "../outputs/e2e/web/explore-public-frame.png",
     fullPage: true,
   });
 });
 
-test("search reaches the other country, and a place leads to its planning dashboard", async ({
+test("search reaches the other country, and Back walks the drill-down", async ({
   page,
 }) => {
   const { api } = await openExplore(page, "frame=geo-ke&outcome=lbw");
@@ -307,27 +294,11 @@ test("search reaches the other country, and a place leads to its planning dashbo
   ).toHaveAttribute("aria-pressed", "true");
 
   expect(api.requests.some((path) => path.includes("/actions"))).toBe(false);
-  const act = page.getByTestId("explore-act");
-  await expect(
-    act.getByRole("link", { name: /Plan for Bhopal Division/ }),
-  ).toHaveAttribute(
-    "href",
-    /^\/dashboard\/geo-in-mp\?admin_unit=geo-in-mp-bhopal&outcome=lbw/,
-  );
-
-  // Signing in from here returns to this place's planning dashboard.
-  await page.route("**/auth/signin", (route) =>
-    route.fulfill({ contentType: "text/html", body: "<p>Keycloak</p>" }),
-  );
-  await page.getByRole("link", { name: "Sign in to plan" }).click();
-  await expect(page).toHaveURL(/\/auth\/signin$/);
-  const remembered = await page.evaluate(() =>
-    window.sessionStorage.getItem("chart.auth.returnTo"),
-  );
-  expect(remembered).toMatch(/^\/dashboard\/geo-in-mp\?admin_unit=geo-in-mp-bhopal/);
+  // The public view offers no planning link; Log in is in the header.
+  await expect(page.getByTestId("explore-act")).toHaveCount(0);
 });
 
-test("population shows density on the map and counts for the place", async ({
+test("population counts for the place in the panel and hover card", async ({
   page,
 }) => {
   const { api } = await openExplore(
@@ -423,43 +394,10 @@ test("population shows density on the map and counts for the place", async ({
   await page.screenshot({ path: "../outputs/e2e/web/explore-hover.png" });
   await page.mouse.move(box.x + 5, box.y + 5);
 
-  await page
-    .getByRole("group", { name: "Map shows" })
-    .getByRole("button", { name: "Population" })
-    .click();
-  const legend = page.getByTestId("explore-legend");
-  // The estimate at the top stays whatever the map shows.
-  await expect(page.getByTestId("explore-estimate")).toContainText("%");
-  await expect(legend).toContainText("Population");
-  await expect(legend.getByRole("link", { name: "WorldPop 2025" })).toHaveAttribute(
-    "href",
-    "https://hub.worldpop.org/project/categories?id=3",
+  // Population is for the panel and hover only: never a public map layer.
+  expect(api.requests.some((item) => item.includes("population?measure=under5"))).toBe(
+    false,
   );
-  await expect(legend).toContainText("1.5k–5k");
-  await page
-    .getByRole("group", { name: "People" })
-    .getByRole("button", { name: "Under five" })
-    .click();
-  await expect(page).toHaveURL(/map=population.*people=under5/);
-  // The count sits apart from the map choice above it, not on top of it.
-  const showsBox = (await page
-    .getByRole("group", { name: "Map shows" })
-    .boundingBox())!;
-  const peopleBox = (await page.getByRole("group", { name: "People" }).boundingBox())!;
-  expect(peopleBox.y - (showsBox.y + showsBox.height)).toBeGreaterThanOrEqual(6);
-  await page
-    .getByRole("group", { name: "Map shows" })
-    .locator("xpath=..")
-    .screenshot({ path: "../outputs/e2e/web/explore-map-shows.png" });
-  await expect
-    .poll(() => api.requests.some((item) => item.includes("population?measure=under5")))
-    .toBe(true);
-  // Under-five classes are scaled to the group, not everyone's.
-  await expect(legend).not.toContainText("1.5k–5k");
-  await page.screenshot({
-    path: "../outputs/e2e/web/explore-population.png",
-    fullPage: true,
-  });
 });
 
 test("the next six months: forecast map, months and the place's range", async ({
@@ -538,7 +476,7 @@ test("the next six months: forecast map, months and the place's range", async ({
   // Choosing it: the figure at the top becomes the month ahead's, with its
   // range across systems; the past months and their pickers give way, and
   // the six coming months follow - a row of months, then the line.
-  await page.getByRole("tab", { name: "Next 6 months" }).click();
+  await page.getByRole("tab", { name: "Forecasted" }).click();
   await expect(estimate).toContainText("12.0%");
   await expect(estimate).toContainText("Oct 2026 forecast");
   await expect(estimate).toContainText("Range 9.0%–15.0% across 3 forecast systems");
@@ -819,7 +757,7 @@ test("after the first map, Explore asks only for values and keeps the outlines",
   // The first map of the country carries its outlines.
   expect(maps()[0]).not.toContain("geometry=false");
 
-  await page.getByRole("tab", { name: "Projections" }).click();
+  await page.getByRole("tab", { name: "Projected" }).click();
   await expect
     .poll(() =>
       maps().some((request) => /\/geo-ke\/map\?.*geometry=false/.test(request)),

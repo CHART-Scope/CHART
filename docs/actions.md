@@ -3,13 +3,28 @@
 The action repository is the set of reviewed actions CHART recommends: what
 to do about a climate-health risk, who does it, when, at what cost, and the
 evidence behind it. It appears on the dashboard (**Recommended actions**),
-and on **See all recommended actions**. Public Explore does not load the
-repository. The public toolkit marks the repository as coming soon.
+and on **See all recommended actions**. Anyone can browse it at
+`/actions` (below). Public Explore does not load the repository.
+
+## The public action repository
+
+`/actions` follows frames 04 and 04a of the "CHART user flow" design canvas.
+It lists the published **generic** actions only (`GET /actions?scope=generic`),
+in their generic wording; India-only and Kenya-only actions and each
+country's wording stay in the signed-in platform. Visitors search the title,
+summary, description and tags, and filter by climate hazard, health outcome,
+target population, action type, level, responsible department and cost
+level; the choices are the values the published actions carry. A card opens
+`/actions/{id}` (`GET /actions/{id}`, generic actions only, otherwise
+`404 ACTION_NOT_FOUND`): the description and key steps, rationale, expected
+outcomes, references and case studies, with the tags, timing and cost beside
+them, and a link to the next action. **+ Suggest an action** opens the
+suggestion flow.
 
 ## Suggesting an action
 
 1. Assign a reviewer in Airtable. Add **Pending review** to **Status** on
-   **Generic actions**. Set `CHART_ACTION_REVIEW_EMAIL` to the team mailbox
+   **Generic actions**, **India-only actions** and **Kenya-only actions**. Set `CHART_ACTION_REVIEW_EMAIL` to the team mailbox
    to use the installation's SMTP settings. Each accepted proposal triggers
    a background email with the record ID only. A mail failure logs a warning
    and leaves the proposal pending. Check the pending queue regularly.
@@ -19,12 +34,24 @@ repository. The public toolkit marks the repository as coming soon.
    write access restricted to the actions base. Keep the publisher token
    read-only. Set `AIRTABLE_BASE_ID` for a different base. Limit requests
    to the submission path at the public ingress.
-3. The landing card offers **Suggest an action** when intake is configured.
-   `POST /actions/submissions` accepts title, description and supporting
-   evidence. CHART sets the status, stores evidence in **Note to reviewers**
+3. `/actions/suggest` (frames 05a–05e) asks in seven steps: where the
+   action applies (all countries, India only or Kenya only) and who is
+   suggesting it; the action, its hazards, outcomes and population; what to
+   do, with optional India and Kenya detail, timing, type and level; who is
+   responsible; why and what it costs; the evidence; then a review of every
+   answer before sending. Only the title, summary and description are
+   required. The draft is kept in the browser as it is typed and cleared once
+   sent. `POST /actions/submissions` creates the row in the scope's table
+   with the base's own columns (title, summary, description and the country
+   detail, the tag fields, rationale, expected outcomes, cost, references,
+   case studies, CHART decision trigger). Tags must be the base's own
+   options (`core/chart/actions/vocabulary.py`; the web's chips are checked
+   against it), so the public cannot add options. Free-text departments and
+   stakeholders and the submitter's name, organisation and email go into
+   **Note to reviewers**, which is never published. CHART sets the status
    and returns 201 only after Airtable confirms the pending record. Invalid
-   fields return 422. An unavailable queue returns 503. Check Airtable
-   before resending after an ambiguous timeout.
+   fields return 422. An unavailable queue returns 503, and the page keeps
+   the draft. Check Airtable before resending after an ambiguous timeout.
 4. Review the evidence, remove personal data, verify eligibility, add
    publishable references, hazard, outcome, department and season tags.
    Choose **Published** or **Declined**. Only published records enter the
@@ -210,7 +237,8 @@ The API (`core/chart/actions/feed.py`) reads `CHART_ACTIONS_URL`:
 
 `GET /actions?geography=<id>` returns the actions for that place's country,
 in that country's wording. Without a geography it returns every action with
-the generic wording. The endpoint is public, like the feed. An unknown
+the generic wording; `scope=generic` keeps only the actions for every
+country (it takes no geography: `422 SCOPE_TAKES_NO_GEOGRAPHY`). The endpoint is public, like the feed. An unknown
 geography gets `404 GEOGRAPHY_NOT_FOUND`.
 
 `GET /actions/documents/<name>.pdf` returns a published PDF as a download

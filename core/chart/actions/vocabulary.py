@@ -1,7 +1,7 @@
 """The tags a suggested action may carry: the action base's own options.
 
 A suggestion can only name these, so the public cannot add options to the
-base. ``web/src/features/actions/suggest/vocabulary.ts`` offers the same
+base. ``web/src/features/actionRepository/suggest/vocabulary.ts`` offers the same
 lists as chips; ``tests/test_actions_api.py`` keeps the two in step.
 """
 

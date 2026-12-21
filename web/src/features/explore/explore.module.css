@@ -17,15 +17,6 @@
   flex-shrink: 0;
 }
 
-.brand {
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 18px;
-  letter-spacing: 0.02em;
-  color: var(--color-env);
-  text-decoration: none;
-}
-
 .search {
   position: relative;
   flex: 1;
@@ -119,16 +110,6 @@
   background: var(--color-near-black);
   border-color: var(--color-near-black);
   color: var(--color-white);
-}
-
-.signIn {
-  padding: 8px 14px;
-  background: var(--color-nexus);
-  color: var(--color-white);
-  font-size: 14px;
-  text-decoration: none;
-  border-radius: 0.5rem;
-  white-space: nowrap;
 }
 
 .body {
@@ -551,37 +532,6 @@
 .stale {
   opacity: 0.55;
   transition: opacity 120ms ease;
-}
-
-.actRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.planButton,
-.secondaryButton {
-  display: inline-flex;
-  align-items: center;
-  padding: 8px 14px;
-  border-radius: 0.5rem;
-  font: inherit;
-  font-size: 14px;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.planButton {
-  border: 1px solid var(--color-nexus);
-  background: var(--color-nexus);
-  color: var(--color-white);
-}
-
-.secondaryButton {
-  border: 1px solid var(--color-grey-mid);
-  background: var(--color-white);
-  color: var(--color-text);
 }
 
 .mapProgress[data-active]::after {
@@ -1165,70 +1115,6 @@
   font-size: 12px;
 }
 
-/* What the map is shaded by: an even grid of choices. */
-.mapShows {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-}
-
-.mapShows button {
-  padding: 6px 8px;
-  border: 1px solid var(--color-grey-mid);
-  border-radius: 6px;
-  background: var(--surface-card);
-  color: var(--color-text-dim);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.mapShows button[aria-pressed="true"] {
-  border-color: var(--color-near-black);
-  background: var(--color-near-black);
-  color: var(--color-white);
-}
-
-/* A choice that belongs to the one above it: lighter, set apart. */
-.subChoice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  margin-top: 8px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: var(--color-grey-light);
-}
-
-.subChoiceLabel {
-  margin-right: 4px;
-  color: var(--color-text-muted);
-  font-size: 11px;
-}
-
-.subChoice button {
-  padding: 3px 9px;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--color-text-dim);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.subChoice button:hover {
-  color: var(--color-text);
-}
-
-.subChoice button[aria-pressed="true"] {
-  background: var(--surface-card);
-  color: var(--color-maroon);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
-}
-
 /* ---- Phones and portrait tablets (last, so it wins over the compact panel
    above): one page that scrolls - the map on top, the panel full width
    beneath - and a legend that keeps to one line. ---- */
@@ -1304,4 +1190,69 @@
   .panel > * {
     max-width: 680px;
   }
+}
+
+/* ---- Public frame (frames 02a–02c): breadcrumb, use case, question ---- */
+
+.topbar nav ol {
+  margin: 0;
+}
+
+.toolLabel {
+  margin-left: auto;
+  color: var(--color-text-eyebrow);
+  font-family: var(--font-display);
+  font-size: var(--fs-eyebrow);
+  font-weight: 600;
+  letter-spacing: var(--ls-eyebrow);
+  text-transform: uppercase;
+}
+
+.topbar .countries {
+  margin-left: 0;
+}
+
+.useCase {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.useCase dt,
+.fieldLabel {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+}
+
+.useCase dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-body-lg);
+  font-weight: 600;
+}
+
+.riskHead {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-grey-light);
+}
+
+.riskHead h2 {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-eyebrow);
+  font-family: var(--font-display);
+  font-size: var(--fs-eyebrow);
+  font-weight: 600;
+  letter-spacing: var(--ls-eyebrow);
+  text-transform: uppercase;
+}
+
+.question {
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-display);
+  font-size: var(--fs-subhead);
+  line-height: var(--lh-tight);
 }

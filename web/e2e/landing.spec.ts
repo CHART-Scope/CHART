@@ -41,14 +41,20 @@ for (const width of [1440, 390]) {
       page.locator("header").getByRole("link", { name: "CHART home" }),
     ).toHaveCSS("color", "rgb(190, 242, 116)");
     const navigation = page.getByRole("navigation", { name: "Main navigation" });
-    // Anyone can open the published estimates; signing in is for planning.
-    await expect(
-      navigation.getByRole("link", { name: "Climate x health risks", exact: true }),
-    ).toHaveAttribute("href", "/explore");
-    for (const name of ["VRAs", "Actions repository"]) {
+    // Anyone can open the published estimates and actions (frame 01's nav).
+    await expect(navigation.locator("a:not([aria-label])")).toHaveText([
+      "Climate x health modeling",
+      "Action repository",
+      "VRAs",
+    ]);
+    for (const [name, href] of [
+      ["Climate x health modeling", "/explore"],
+      ["Action repository", "/actions"],
+      ["VRAs", "/#toolkit"],
+    ]) {
       await expect(navigation.getByRole("link", { name, exact: true })).toHaveAttribute(
         "href",
-        "#toolkit",
+        href,
       );
     }
     for (const title of [
@@ -99,9 +105,18 @@ for (const width of [1440, 390]) {
     const toolkit = page.locator("#toolkit");
     await expect(toolkit).toBeInViewport();
     await expect(
-      toolkit.getByRole("link", { name: "Explore", exact: true }),
+      toolkit.getByRole("link", { name: "Explore Climate x health modeling" }),
     ).toHaveAttribute("href", "/explore");
-    await expect(toolkit.getByText("Coming soon")).toHaveCount(2);
+    await expect(
+      toolkit.getByRole("link", { name: "Explore Action repository" }),
+    ).toHaveAttribute("href", "/actions");
+    // Only VRAs are still to come.
+    await expect(toolkit.getByText("Coming soon")).toHaveCount(1);
+    await expect(toolkit.getByRole("heading", { level: 3 })).toHaveText([
+      "Climate x health modeling",
+      "Action repository",
+      "Vulnerability & Resilience Assessments (VRAs)",
+    ]);
     // No placeholder copy from the design reaches the public page.
     await expect(page.getByText(/placeholder/i)).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Request access" })).toHaveCount(0);
@@ -114,7 +129,9 @@ for (const width of [1440, 390]) {
         "Requesting a demo",
       ],
       [
-        page.getByRole("button", { name: "Notify me about Action repository" }),
+        page.getByRole("button", {
+          name: "Notify me about Vulnerability & Resilience Assessments (VRAs)",
+        }),
         "Hearing when VRAs and the Action repository launch",
       ],
       [
@@ -367,35 +384,3 @@ for (const [width, gutter] of [
     });
   });
 }
-
-test("a failed suggestion keeps the fields until review is confirmed", async ({
-  page,
-}) => {
-  const api = await installFakeApi(page);
-  api.on(/^\/api\/setup$/, (route) =>
-    json(route, { requiresOnboarding: false, actionSubmissionsEnabled: true }),
-  );
-  let attempts = 0;
-  api.on(/^\/api\/chart\/actions\/submissions$/, (route) => {
-    attempts++;
-    return attempts === 1
-      ? json(route, {}, 503)
-      : json(route, { status: "pending_review" }, 201);
-  });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Suggest an action" }).click();
-  const dialog = page.getByRole("dialog");
-  const title = dialog.getByLabel("Action title");
-  await expect(title).toHaveCSS("height", "44px");
-  await title.fill("Plant shade trees");
-  await dialog
-    .getByLabel(/What should/)
-    .fill("Plant trees along paths to health centres.");
-  await dialog.getByLabel(/Supporting evidence/).fill("Example field report");
-  const send = dialog.getByRole("button", { name: "Submit for review" });
-  await send.click();
-  await expect(dialog.getByRole("alert")).toBeVisible();
-  await expect(title).toHaveValue("Plant shade trees");
-  await send.click();
-  await expect(dialog.getByRole("status")).toContainText("pending review");
-});

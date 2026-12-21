@@ -9,48 +9,43 @@ so a view can be shared as a link.
 
 ## Layout
 
-The panel reads top to bottom, and nothing repeats:
+Explore follows frames 02a–02c of the "CHART user flow" design canvas. It
+opens under the public site's header ("Climate x health modeling" current)
+and a toolbar with the breadcrumb (CHART toolkit › Climate x health risks),
+the place search and the country choice. The panel reads top to bottom, and
+nothing repeats:
 
-1. **Place and outcome.**
-2. **Time, as three tabs**: **Observed** (a past month, from Copernicus ERA5
-   reanalysis), **Next 6 months** (the Copernicus C3S seasonal forecast) and
-   **Projections** (a future period under an emissions scenario, from ISIMIP
+1. **Place**, then the **use case**: climate hazard (extreme heat), health
+   domain (maternal, newborn and child health) and the health outcome.
+2. **Climate attributable health risk**: the question the estimate answers,
+   "What share of low birth weight cases in Kenya may be attributable to heat
+   exposure?", following the outcome and place.
+3. **Time, as three tabs**: **Observed** (a past month, from Copernicus ERA5
+   reanalysis), **Forecasted** (the Copernicus C3S seasonal forecast) and
+   **Projected** (a future period under an emissions scenario, from ISIMIP
    climate models).
-3. **The estimate**, always there and following the tab: the share, its
+4. **The estimate**, always there and following the tab: the share, its
    precision bars (observed and projected), when it is for, and its ratio or
    range.
-4. **That tab's controls only**: year and months for Observed (with the
+5. **That tab's controls only**: year and months for Observed (with the
    official heat season and its source); the six months and their line for
-   Next 6 months; period length, period and emissions for Projections.
-5. **Map shows**: heat share, temperature, heatwave days (both past months
-   only, from Copernicus ERA5-Land at about 9 km) or population. The estimate
-   above stays whatever the map shows.
+   Forecasted; period length, period and emissions for Projected.
 6. **Seasonal cycle**, always, as context: the year against the average year
-   (Observed), the average year (Next 6 months), the period against
-   1981–2010 (Projections); then **How it changes** across periods
-   (Projections only), **People**, and **Act on it**.
+   (Observed), the average year (Forecasted), the period against 1981–2010
+   (Projected); then **How it changes** across periods (Projected only) and
+   **People**.
 
-Temperature and heatwave days are context: the health estimates keep reading
-the data their models were fitted on (ERA5 for India; the modellers' 0.1 °C
-product, reached by calibrated ERA5, for Kenya). Every legend names its
-source as a link; heatwave days also link the threshold's source (KMD, IMD).
-Links from before the tabs (`layer=…`) still open the same view.
+The map shows the heat share only. The dashboard's context layers
+(temperature, heatwave days, population density) and the planning link are
+not part of the public view. Links from before (`layer=…`, `map=…`) open the
+heat share for the same place, time and month.
 
 ## Historical and projected
 
 On Observed the seasonal cycle is the selected year's observed months against
 the average year, with the year's average share; months with no heat excess
-count as 0%. On Projections it is the period's typical year against
+count as 0%. On Projected it is the period's typical year against
 1981–2010.
-
-**Heatwave days** follow each country's own rule. Kenya: days in runs of 3
-or more at or above the county's KMD threshold (Nairobi 32 °C, Mombasa 36,
-Kisumu 37, Turkana, Marsabit and Mandera 38; 35 °C elsewhere); a
-constituency uses its county's. India: days whose maximum reached 40 °C,
-labelled "Days ≥ 40 °C", because IMD's full heatwave definition also needs
-4.5 °C above the normal, which this count does not test. Both are computed
-on each area's mean daily maximum, so a single hot spot inside a large area
-can be missed.
 
 ## Outside the covered places
 
@@ -80,7 +75,7 @@ figure is drawn a little softer. The map's colours do not carry precision.
 
 ## Next six months
 
-The **Forecast heat share** layer and each place's **Next 6 months** panel come
+The **Forecast heat share** layer and each place's **Forecasted** panel come
 from the Copernicus C3S multi-system seasonal forecast (nine centres: ECMWF,
 Météo-France, DWD, CMCC, NCEP, UK Met Office, JMA, ECCC, BOM), the best
 available source for the coming months: 1° grid, issued on the 10th of each
@@ -106,7 +101,7 @@ rebuilds both countries when C3S publishes a new issue. Beyond six months
 forecast skill is too low to show; the projections start in the next
 five-year period.
 
-The **Next 6 months** tab puts the six months right under the estimate: a
+The **Forecasted** tab puts the six months right under the estimate: a
 row of months (a firmer divider where the year turns, heat-season months
 underlined in amber), then the place's line, in the seasonal cycle's style,
 with the central forecast, the range across systems shaded behind it and the
@@ -114,8 +109,9 @@ heat season marked. Either picks the map's month, and the estimate follows.
 
 ## Population
 
-The **Population** layer shades people per km² for everyone, children under
-five or women aged 15–49, and every place's panel shows its counts. Figures
+Every place's panel shows how many people live there: everyone, children
+under five and women aged 15–49, and the hover card repeats the area's
+counts. Figures
 come from WorldPop Global2 R2025A for 2025 (constrained, UN-adjusted, 1 km,
 CC BY 4.0), built from each country's census, summed over CHART's own
 boundaries by `core/scripts/worldpop_population.py` into
@@ -127,7 +123,7 @@ sum within 0.01%. WorldPop applies one age structure across Madhya Pradesh,
 so its under-five and women shares are the same in every district there;
 Kenya's vary by place. Served at `GET /heat-outlook/{place}/population`.
 
-## Finding a place, and acting on it
+## Finding a place
 
 The search box autocompletes any state, division, district, county or
 constituency in either country (names that start with the text first, larger
@@ -142,18 +138,15 @@ SSP5-8.5 for the current handover. The seasonal cycle is a line of the
 typical share in each month for the chosen period, against the 1981–2010
 baseline, with the official heat season shaded.
 
-**Act on it** links to the planning dashboard for the place. Explore does
-not request actions or vulnerability assessments, including when a visitor
-opens an older link containing `vra=1` or `layer=vulnerability`.
-A visitor who is not signed in goes through sign-in
-and returns to that place's dashboard (`chart.auth.returnTo`, same-site paths
-only).
+Explore does not request actions or vulnerability assessments, including
+when a visitor opens an older link containing `vra=1` or
+`layer=vulnerability`. **Log in** in the header signs in.
 
 Drilling back is as direct as drilling in: the **↑** button on the map first
 leaves the selected place (zooming back out to the whole area), then goes up a
 level with the place you came from outlined; the breadcrumb jumps to any
 ancestor; and the browser's Back and Forward step through the places visited.
-Outcome, layer, month, period and emissions are kept throughout.
+Outcome, time, month, period and emissions are kept throughout.
 
 ## Caching
 
@@ -178,8 +171,12 @@ the dashboard).
 ## Loading
 
 Each read is made once per page and only once every choice it depends on is
-known, so a view loads in one step; shown values stay until their
-replacement arrives, so the map recolours in place instead of blanking. Kenya's
+known, so a view loads in one step. The observed map is the exception that
+makes the first view fast: with no month in the link it asks for the
+newest month (the API's default) at once, beside the panel's reads, rather
+than waiting to learn which month that is; a linked month is asked for
+directly. Choosing the newest month later answers from the same read.
+Shown values stay until their replacement arrives, so the map recolours in place instead of blanking. Kenya's
 county estimates, which are scored from stored ERA5 rather than read from
 stored results, are cached on the server per county until a new ERA5 run is
 stored, and warmed in the background when the API starts (twenty years of

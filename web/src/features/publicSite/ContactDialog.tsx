@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { buttonClassName } from "@/components/Button";
 import { Modal } from "@/components/Modal";
-import styles from "./Landing.module.css";
+import styles from "./PublicSite.module.css";
 
 export type ContactReason = "demo" | "partner" | "notify" | "other";
 
