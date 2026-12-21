@@ -56,6 +56,14 @@ KE = "geo-ke"
 DIVISIONS = ("bhopal", "indore", "rewa", "sagar", "ujjain")
 COUNTIES = ("kajiado", "narok", "turkana")
 DATA = Path(__file__).resolve().parents[2] / "pipelines" / "vra" / "data" / "mp-ceew"
+# CEEW's workbook and the files built from it are partner data and are not in
+# the repository. Point CHART_PARTNER_DATA at a private copy (see
+# pipelines/vra/data/mp-ceew/README.md) to run the tests that need them.
+PARTNER = Path(os.environ.get("CHART_PARTNER_DATA", "/nonexistent")) / "mp-ceew"
+needs_ceew = pytest.mark.skipif(
+    not (PARTNER / "mp_ceew_vra.csv").exists(),
+    reason="CEEW partner data not available; set CHART_PARTNER_DATA",
+)
 
 
 def division(code: str) -> str:
@@ -989,6 +997,7 @@ def test_districts_are_compared_across_the_state_and_read_per_division(
 # --- CEEW's own workbook ---------------------------------------------------
 
 
+@needs_ceew
 def test_ceew_upload_file_is_a_clean_district_upload() -> None:
     """The committed CEEW file: CHART's 52 district codes, catalogue codes
     only, values within each indicator's rules, CEEW credited on every row,
@@ -1000,7 +1009,7 @@ def test_ceew_upload_file_is_a_clean_district_upload() -> None:
         row["area_code"]: row["name"]
         for row in csv.DictReader((DATA / "chart_districts.csv").open())
     }
-    rows = list(csv.DictReader((DATA / "mp_ceew_vra.csv").open()))
+    rows = list(csv.DictReader((PARTNER / "mp_ceew_vra.csv").open()))
     rules = _value_schemas()
     assert len(districts) == 52
     assert {row["area_code"] for row in rows} == set(districts)
@@ -1058,7 +1067,7 @@ def _assert_equals_ceews_composite(areas: list[dict], factory) -> None:
     unscaled vulnerability ratio and risk index."""
 
     got = {area["code"]: area for area in areas}
-    expected = list(csv.DictReader((DATA / "expected.csv").open()))
+    expected = list(csv.DictReader((PARTNER / "expected.csv").open()))
     assert len(expected) == 52 and set(got) == {row["area_code"] for row in expected}
     for row in expected:
         area = got[row["area_code"]]
@@ -1078,6 +1087,7 @@ def _assert_equals_ceews_composite(areas: list[dict], factory) -> None:
         assert raw["risk"] == pytest.approx(float(row["risk_index"]), rel=1e-9)
 
 
+@needs_ceew
 def test_a_state_run_on_ceews_file_equals_ceews_workbook(as_user, factory) -> None:
     """Regression: CEEW's Madhya Pradesh file, uploaded and run at district
     level, gives the components, risk and rank CEEW's workbook formulas give."""
@@ -1087,7 +1097,7 @@ def test_a_state_run_on_ceews_file_equals_ceews_workbook(as_user, factory) -> No
 
     upload = client.post(
         f"/vra/{MP}/values?file_name=mp_ceew_vra.csv&level=district",
-        content=(DATA / "mp_ceew_vra.csv").read_bytes(),
+        content=(PARTNER / "mp_ceew_vra.csv").read_bytes(),
         headers={"content-type": "text/csv"},
     )
     assert upload.status_code == 200, upload.text
@@ -1100,6 +1110,7 @@ def test_a_state_run_on_ceews_file_equals_ceews_workbook(as_user, factory) -> No
     _assert_equals_ceews_composite(body["areas"], factory)
 
 
+@needs_ceew
 def test_the_load_command_reads_ceews_workbook_and_reproduces_its_ranks(
     as_user, factory, monkeypatch, capsys
 ) -> None:
@@ -1111,15 +1122,15 @@ def test_the_load_command_reads_ceews_workbook_and_reproduces_its_ranks(
     from chart.vra import load, workbook
 
     districts = workbook.load_districts(DATA / "chart_districts.csv")
-    rows = workbook.read_rows(DATA / WORKBOOK, districts, workbook.catalogue_codes())
-    assert rows == list(csv.DictReader((DATA / "mp_ceew_vra.csv").open()))
+    rows = workbook.read_rows(PARTNER / WORKBOOK, districts, workbook.catalogue_codes())
+    assert rows == list(csv.DictReader((PARTNER / "mp_ceew_vra.csv").open()))
     assert len({r["area_code"] for r in rows}) == 52
 
     _seed_ceew_districts(factory)
     with factory() as session:
         result, assessment = load.load_workbook(
             session,
-            DATA / WORKBOOK,
+            PARTNER / WORKBOOK,
             districts_path=DATA / "chart_districts.csv",
             user_id="loader",
         )
@@ -1139,7 +1150,7 @@ def test_the_load_command_reads_ceews_workbook_and_reproduces_its_ranks(
     monkeypatch.setattr(load, "get_session_factory", lambda: factory)
     code = load.main(
         [
-            str(DATA / WORKBOOK),
+            str(PARTNER / WORKBOOK),
             "--districts",
             str(DATA / "chart_districts.csv"),
             "--user",
@@ -1152,9 +1163,9 @@ def test_the_load_command_reads_ceews_workbook_and_reproduces_its_ranks(
     assert "52 areas" in out and " 1  Rajgarh" in out, out
 
     with pytest.raises(workbook.WorkbookError, match="no CHART match"):
-        workbook.read_rows(DATA / WORKBOOK, {}, workbook.catalogue_codes())
+        workbook.read_rows(PARTNER / WORKBOOK, {}, workbook.catalogue_codes())
     with pytest.raises(workbook.WorkbookError, match="missing from the catalogue"):
-        workbook.read_rows(DATA / WORKBOOK, districts, {})
+        workbook.read_rows(PARTNER / WORKBOOK, districts, {})
 
 
 def test_a_division_reader_sees_the_state_frame_but_only_their_own_area(
