@@ -89,3 +89,11 @@ web/.next-outlook-e2e/
 
 # Local working notes and scratch exports, never part of the repository
 reports/
+
+# partner data: never commit files a partner shared with us (CEEW's VRA
+# workbook and anything built from it). Keep them in the private partner-data
+# folder; see pipelines/vra/data/mp-ceew/README.md.
+*.xlsx
+*.xls
+pipelines/vra/data/mp-ceew/mp_ceew_vra.csv
+pipelines/vra/data/mp-ceew/expected.csv

@@ -162,7 +162,9 @@ web-typecheck:
 # E2E suites. Each run leaves its evidence under outputs/e2e/: JUnit for the
 # Python suites, plus Playwright's HTML report and per-test trace, screenshot
 # and video.
-WORKBOOK ?= pipelines/vra/data/mp-ceew/ceew_vra_workbook_2026-11-24.xlsx
+# CEEW's workbook is partner data and lives outside the repository, in the
+# private partner-data folder (pipelines/vra/data/mp-ceew/README.md).
+WORKBOOK ?= $(CHART_PARTNER_DATA)/mp-ceew/ceew_vra_workbook_2026-11-24.xlsx
 
 ## Load CEEW's VRA workbook for Madhya Pradesh and run the assessment (DATABASE_URL from .env)
 vra-load:

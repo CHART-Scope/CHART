@@ -4,36 +4,50 @@ CEEW (Council on Energy, Environment and Water) leads the vulnerability and
 risk assessment for Madhya Pradesh and shares its workbook with CHART, with
 permission. Credit CEEW wherever these values are shown.
 
-- `ceew_vra_workbook_2026-11-24.xlsx`: CEEW's workbook, draft of 24 Nov
-  2026. The Hazard, Exposure, Sensitivity and Adaptive Capacity tabs hold
-  one column per indicator and one row per district; `VRA Composite` holds
-  CEEW's own scores and ranks.
-- `chart_districts.csv`: CHART's 52 district codes and names. CEEW's names
-  that differ are mapped in `chart.vra.workbook` (Khandwa → East Nimar,
+**CEEW's workbook is partner data. It is never committed to this repository**,
+and neither is anything built from it. `.gitignore` refuses `.xlsx` files and
+the two derived CSVs.
+
+## What is here
+
+- `chart_districts.csv`: CHART's own 52 district codes and names. CEEW's
+  names that differ are mapped in `chart.vra.workbook` (Khandwa → East Nimar,
   Khargone → West Nimar, Narsinghpur → Narsimhapur, Narmadapuram →
   Hoshangabad). Maihar, Mauganj and Pandhurna (formed 2023) have no CHART
   boundary yet and are left out.
-- `mp_ceew_vra.csv`: the upload the workbook reads as, kept so a new
-  workbook can be diffed. 22 of CEEW's 55 indicators have values (hazard 11
-  of 11, exposure 3 of 5, sensitivity 7 of 18, adaptive capacity 1 of 21).
-- `expected.csv`: CEEW's own composite (H, E, S, AC, vulnerability, risk,
-  rank) for the same 52 districts, recalculated by LibreOffice from the
-  workbook's formulas with the three unmapped districts blanked. The E2E
-  tests compare CHART's run with it.
+- `build.py`: rebuilds the derived files from a workbook.
 
-Load the workbook and run the assessment (one command, any environment):
+## What is kept privately
 
-    make vra-load WORKBOOK=pipelines/vra/data/mp-ceew/ceew_vra_workbook_2026-11-24.xlsx
+In the private models bucket under `partner-data/mp-ceew/`, and on your
+machine in a folder outside the repository that `CHART_PARTNER_DATA` points
+at (`$CHART_PARTNER_DATA/mp-ceew/`):
+
+- `ceew_vra_workbook_2026-11-24.xlsx`: CEEW's workbook, draft of 24 Nov 2026.
+- `mp_ceew_vra.csv`: the upload the workbook reads as, kept so a new workbook
+  can be diffed.
+- `expected.csv`: CEEW's own composite for the same 52 districts,
+  recalculated by LibreOffice from the workbook's formulas. The E2E tests
+  compare CHART's run with it.
+
+The tests that need these files are skipped when `CHART_PARTNER_DATA` is not
+set.
+
+## Loading
+
+    export CHART_PARTNER_DATA=~/chart-partner-data
+    make vra-load
 
 It refuses a workbook that names an indicator missing from
 `core/chart/vra/catalogue.json` or a district CHART does not know, and exits
 non-zero if any row is rejected.
 
-When CEEW sends a new workbook: commit it here under a dated name, then
-refresh the committed files (LibreOffice is needed for `--expected`):
+When CEEW sends a new workbook, save it in the private folder under a dated
+name and upload it to the bucket, then rebuild the derived files
+(LibreOffice is needed for `--expected`):
 
     PYTHONPATH=core .venv/bin/python pipelines/vra/data/mp-ceew/build.py \
-        pipelines/vra/data/mp-ceew/<new workbook>.xlsx --expected
+        "$CHART_PARTNER_DATA/mp-ceew/<new workbook>.xlsx" --expected
 
-and point `WORKBOOK` in the Makefile and `WORKBOOK` in
-`core/tests/test_vra_api.py` at it.
+and point `WORKBOOK` in the Makefile and in `core/tests/test_vra_api.py` at
+it.
