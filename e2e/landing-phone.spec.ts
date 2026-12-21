@@ -75,7 +75,8 @@ for (const [width, height] of [
       box(logos.nth(1)),
       box(logos.nth(2)),
     ]);
-    expect(second.top).toBe(first.top);
+    // Same row: equal tops, give or take sub-pixel rounding of the logos.
+    expect(second.top).toBeCloseTo(first.top, 0);
     expect(third.top).toBeGreaterThan(first.bottom);
     expect(first.height).toBe(80);
 

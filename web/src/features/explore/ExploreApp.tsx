@@ -1,9 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon, IconSprite, type IconName } from "@/components/Icon";
+import { PrecisionBadge } from "@/components/PrecisionBadge";
+import { PrecisionInfoModal } from "@/components/PrecisionInfoModal";
+import { Tabs } from "@/components/Tabs";
+import { MonthYearPicker } from "@/features/dashboard/MonthYearPicker";
 import { PublicBreadcrumb, PublicHeader } from "@/features/publicSite";
 import type { MapResponse } from "@/lib/dashboardClient";
 import {
@@ -102,6 +105,8 @@ const TIME_VIEWS: { code: TimeView; label: string }[] = [
   { code: "forecast", label: "Forecasted" },
   { code: "projection", label: "Projected" },
 ];
+
+const TIME_TABS = TIME_VIEWS.map((item) => ({ value: item.code, label: item.label }));
 
 /** Sources named once, beside the view they feed. */
 const TIME_SOURCES: Record<TimeView, { name: string; href: string }> = {
@@ -237,6 +242,7 @@ export function ExploreApp() {
   const [places, setPlaces] = useState<ExplorePlace[]>([]);
   const [map, setMap] = useState<MapResponse | null>(null);
   const [mapLoading, setMapLoading] = useState(true);
+  const [precisionOpen, setPrecisionOpen] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
   const [frameInfo, setFrameInfo] = useState<FrameInfo | null>(null);
   const [focusData, setFocusData] = useState<{
@@ -552,7 +558,8 @@ export function ExploreApp() {
     null;
   const season = (outlook ?? outlookInfo)?.heat_season ?? null;
   const years = useMemo(() => monthsByYear(observedMonths), [observedMonths]);
-  const year = month?.slice(0, 4) ?? [...years.keys()].at(-1) ?? null;
+  // Every observed year stays reachable, not just the picker's default five.
+  const observedYearsBack = Math.max(years.size - 1, 0);
   const open = (id: string) => {
     const hasChildren = children(places, id).length > 0;
     update(hasChildren ? { frame: id, selected: null } : { selected: id });
@@ -783,19 +790,13 @@ export function ExploreApp() {
             </p>
           </section>
 
-          <div className={styles.timeTabs} role="tablist" aria-label="Time">
-            {TIME_VIEWS.map((item) => (
-              <button
-                key={item.code}
-                type="button"
-                role="tab"
-                aria-selected={state.time === item.code}
-                onClick={() => update({ time: item.code })}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            className={styles.timeTabs}
+            ariaLabel="Time"
+            items={TIME_TABS}
+            value={state.time}
+            onChange={(next) => update({ time: next })}
+          />
 
           <section
             className={`${styles.section} ${styles.hero}`}
@@ -815,66 +816,37 @@ export function ExploreApp() {
               {hero.when ? ` · ${hero.when}` : ""}
             </p>
             {hero.detail && <p className={styles.heroDetail}>{hero.detail}</p>}
+            {hero.value !== null && hero.ratio && (
+              <div className={styles.precisionRow}>
+                <span>Precision:</span>
+                <PrecisionBadge
+                  level={hero.ratio.precision}
+                  aria-label={`What ${hero.ratio.precision} precision means`}
+                  onClick={() => setPrecisionOpen(true)}
+                />
+              </div>
+            )}
           </section>
+          <PrecisionInfoModal
+            open={precisionOpen}
+            onClose={() => setPrecisionOpen(false)}
+            activeLevel={hero.ratio?.precision}
+          />
 
           {state.time === "observed" && years.size > 0 && (
             <section className={styles.section}>
               <h2>Month</h2>
-              {years.size > 8 ? (
-                <select
-                  className={styles.yearSelect}
-                  aria-label="Year"
-                  value={year ?? ""}
-                  onChange={(event) =>
-                    update({
-                      month: (years.get(event.target.value) ?? []).at(-1) ?? null,
-                    })
-                  }
-                >
-                  {[...years.keys()].reverse().map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <div className={styles.chips} role="group" aria-label="Year">
-                  {[...years.keys()].map((item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      aria-pressed={item === year}
-                      onClick={() =>
-                        update({ month: (years.get(item) ?? []).at(-1) ?? null })
-                      }
-                    >
-                      {item}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className={styles.months} role="group" aria-label="Month">
-                {MONTH_LABELS.map((label, index) => {
-                  const key = `${year}-${String(index + 1).padStart(2, "0")}`;
-                  const held = (years.get(year ?? "") ?? []).includes(key);
-                  return (
-                    <button
-                      key={label}
-                      type="button"
-                      disabled={!held}
-                      aria-pressed={month === key}
-                      data-season={season?.months.includes(index + 1) || undefined}
-                      onClick={() => update({ month: key })}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
+              <MonthYearPicker
+                idPrefix="explore-month"
+                available={observedMonths}
+                observed={observedMonths}
+                value={month ?? ""}
+                yearsBack={observedYearsBack}
+                onChange={(next) => update({ month: next })}
+              />
               {season && (
                 <p className={styles.seasonNote}>
-                  <span className={styles.seasonSwatch} /> {season.label}:{" "}
-                  {seasonLabel(season.months)}, peak in{" "}
+                  {season.label}: {seasonLabel(season.months)}, peak in{" "}
                   {MONTH_LABELS[season.peak_month - 1]} (
                   {season.source_uri ? (
                     <a href={season.source_uri} target="_blank" rel="noreferrer">

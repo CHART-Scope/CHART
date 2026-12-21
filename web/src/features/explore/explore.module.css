@@ -91,8 +91,7 @@
 
 .countries button,
 .segmented button,
-.chips button,
-.months button {
+.chips button {
   border: 1px solid var(--color-grey-mid);
   background: var(--color-white);
   color: var(--color-text);
@@ -105,8 +104,7 @@
 
 .countries button[aria-pressed="true"],
 .segmented button[aria-pressed="true"],
-.chips button[aria-pressed="true"],
-.months button[aria-pressed="true"] {
+.chips button[aria-pressed="true"] {
   background: var(--color-near-black);
   border-color: var(--color-near-black);
   color: var(--color-white);
@@ -170,31 +168,10 @@
   margin-bottom: 8px;
 }
 
-.months button {
-  padding: 4px 0;
-}
-
-.months button:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.months button[data-season] {
-  box-shadow: inset 0 -3px 0 var(--color-amber);
-}
-
 .seasonNote {
   margin: 10px 0 0;
   font-size: 12px;
   color: var(--color-text-dim);
-}
-
-.seasonSwatch {
-  display: inline-block;
-  width: 14px;
-  height: 3px;
-  vertical-align: middle;
-  background: var(--color-amber);
 }
 
 /* A low-precision estimate reads a little softer. */
@@ -469,17 +446,6 @@
   color: var(--color-text-faint);
 }
 
-.yearSelect {
-  height: 32px;
-  margin-bottom: 8px;
-  padding: 0 10px;
-  border: 1px solid var(--color-grey-mid);
-  border-radius: 0.5rem;
-  background: var(--color-white);
-  font: inherit;
-  font-size: 13px;
-}
-
 /* Keyboard focus is always visible, distinct from the pressed state. */
 .shell button:focus-visible,
 .shell a:focus-visible,
@@ -727,20 +693,14 @@
 }
 
 .segmented button,
-.chips button,
-.months button {
+.chips button {
   padding: 3px 10px;
   font-size: 12px;
-}
-.months {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 4px;
 }
 .bigNumber {
   margin: 0;
   font-family: var(--font-display);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-maroon);
   font-size: 30px;
   line-height: 1.1;
@@ -1067,37 +1027,30 @@
   margin: 0 0 6px 22px;
 }
 
-/* The time an estimate is for: three tabs in one bar. */
+/* The time an estimate is for: the dashboard's outlook tabs (shared Tabs,
+   same underline and colour), so the public page reads like the modelling. */
 .timeTabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
   margin: 14px 0 0;
-  padding: 3px;
-  border-radius: 8px;
-  background: var(--color-grey-light);
 }
 
-.timeTabs button {
-  padding: 7px 4px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--color-text-dim);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
+.timeTabs [role="tab"] {
+  padding-inline: var(--space-1);
 }
 
-.timeTabs button:hover {
-  color: var(--color-text);
+.timeTabs [role="tab"][data-selected="true"] {
+  color: var(--color-nexus);
+  border-bottom-color: var(--color-nexus);
+  border-bottom-width: 3px;
 }
 
-.timeTabs button[aria-selected="true"] {
-  background: var(--surface-card);
-  color: var(--color-maroon);
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+/* The dashboard's precision row: a badge that opens what the levels mean. */
+.precisionRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--fs-body);
 }
 
 /* The one estimate, whatever the time: the figure, its precision, its when. */

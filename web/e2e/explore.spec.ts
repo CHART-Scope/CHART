@@ -36,6 +36,9 @@ test("a visitor explores Kenya's observed months without signing in", async ({
   const tabs = page.getByRole("tablist", { name: "Time" }).getByRole("tab");
   await expect(tabs).toHaveText(["Observed", "Forecasted", "Projected"]);
   await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+  // The dashboard's outlook tabs: the shared Tabs, nexus blue underline.
+  await expect(tabs.first()).toHaveCSS("color", "rgb(56, 62, 233)");
+  await expect(tabs.first()).toHaveCSS("border-bottom-width", "3px");
   // Beside the figure, how firm it is: the dashboard's precision, in bars.
   const precision = estimate.getByRole("img", { name: /precision/ });
   await expect(precision).toHaveAttribute(
@@ -43,6 +46,12 @@ test("a visitor explores Kenya's observed months without signing in", async ({
     "High precision: the 95% interval of the odds ratio is 1.02–1.35",
   );
   await expect(precision.locator("i[data-on]")).toHaveCount(3);
+  // And the dashboard's precision badge, which opens what the levels mean.
+  await estimate.getByRole("button", { name: "What high precision means" }).click();
+  const precisionInfo = page.getByRole("dialog");
+  await expect(precisionInfo).toContainText(/precision/i);
+  await page.keyboard.press("Escape");
+  await expect(precisionInfo).toHaveCount(0);
   // Green for high precision (the design system's success colour).
   await expect(precision.locator("i[data-on]").first()).toHaveCSS(
     "background-color",
@@ -58,6 +67,18 @@ test("a visitor explores Kenya's observed months without signing in", async ({
     page.getByRole("link", { name: "Kenya Meteorological Department" }),
   ).toHaveAttribute("href", /^https:\/\//);
   await expect(page.getByTestId("explore-legend")).toContainText("Observed heat share");
+  // Up to 15–20% the classes are the dashboard's colours, so a place reads
+  // the same on both; the deeper steps above carry on from its magenta.
+  const swatches = page.getByTestId("explore-legend").locator("i");
+  await expect(swatches).toHaveCount(8);
+  for (const [index, colour] of [
+    "rgb(242, 237, 207)",
+    "rgb(217, 164, 65)",
+    "rgb(196, 99, 42)",
+    "rgb(163, 21, 79)",
+  ].entries()) {
+    await expect(swatches.nth(index)).toHaveCSS("background-color", colour);
+  }
   await expect(page.getByTestId("explore-map").locator("canvas")).toBeVisible();
   // The map loads once, for the newest month, without waiting for the
   // panel's reads to learn which month that is.
@@ -71,7 +92,8 @@ test("a visitor explores Kenya's observed months without signing in", async ({
   ).toHaveCount(0);
 
   // Months held for the year are offered; choosing one moves the estimate.
-  const months = page.getByRole("group", { name: "Month" });
+  // The dashboard's month picker: a year above, the year's months below.
+  const months = page.getByRole("group", { name: "Months in 2026" });
   await months.getByRole("button", { name: "Jun" }).click();
   await expect(estimate).toContainText("Jun 2026");
   // The figure at the top follows, its precision with it.
@@ -124,7 +146,7 @@ test("selecting a county shows its seasonal cycle and projected change", async (
   await page.getByRole("tab", { name: "Projected" }).click();
   await expect(page.getByRole("group", { name: "Period", exact: true })).toBeVisible();
   // Past months and their pickers give way.
-  await expect(page.getByRole("group", { name: "Month", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: /^Months in / })).toHaveCount(0);
   // The figure at the top is now the period's, with its precision.
   await expect(page.getByTestId("explore-estimate")).toContainText("2041–2060");
   await expect(
@@ -490,7 +512,7 @@ test("the next six months: forecast map, months and the place's range", async ({
   await expect(page.getByTestId("explore-seasonal-cycle")).toContainText(
     "average year",
   );
-  await expect(page.getByRole("group", { name: "Month", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: /^Months in / })).toHaveCount(0);
   await expect(page.getByTestId("explore-projection")).toHaveCount(0);
   await expect(panel.getByRole("img", { name: /next six months/ })).toBeVisible();
   const chips = panel.getByRole("group", { name: "Months ahead" }).getByRole("button");
