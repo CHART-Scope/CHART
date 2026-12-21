@@ -1,4 +1,8 @@
-"""Rebuild the committed files from CEEW's VRA workbook.
+"""Rebuild the files derived from CEEW's VRA workbook.
+
+CEEW's workbook is partner data and is never committed. Keep it, and the
+files this script writes next to it, in the private partner-data folder
+(``$CHART_PARTNER_DATA/mp-ceew``; see README.md).
 
 The workbook is read by ``chart.vra.workbook`` (the same reader the
 ``chart-load-vra`` command uses). This script writes:
@@ -13,7 +17,7 @@ The workbook is read by ``chart.vra.workbook`` (the same reader the
   before recalculating and both sides score the same 52 districts.
 
     PYTHONPATH=core .venv/bin/python pipelines/vra/data/mp-ceew/build.py \\
-        pipelines/vra/data/mp-ceew/ceew_vra_workbook_2026-11-24.xlsx [--expected]
+        "$CHART_PARTNER_DATA/mp-ceew/ceew_vra_workbook_2026-11-24.xlsx" [--expected]
 
 To load the workbook into CHART, use ``make vra-load WORKBOOK=<path>``.
 """
@@ -44,21 +48,21 @@ from chart.vra.workbook import (
 
 HERE = Path(__file__).parent
 DISTRICTS = HERE / "chart_districts.csv"
-OUTPUT = HERE / "mp_ceew_vra.csv"
-EXPECTED = HERE / "expected.csv"
 SOFFICE = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
 
 
 def build_upload(workbook_path: str, districts: dict) -> None:
+    output = Path(workbook_path).parent / "mp_ceew_vra.csv"
     rows = read_rows(Path(workbook_path), districts, catalogue_codes())
-    OUTPUT.write_text(rows_to_csv(rows))
+    output.write_text(rows_to_csv(rows))
     print(
-        f"{OUTPUT.name}: {len(rows)} rows, {len({r['area_code'] for r in rows})} districts, "
+        f"{output.name}: {len(rows)} rows, {len({r['area_code'] for r in rows})} districts, "
         f"{len({r['indicator_code'] for r in rows})} indicators with data"
     )
 
 
 def build_expected(workbook_path: str, districts: dict) -> None:
+    expected = Path(workbook_path).parent / "expected.csv"
     """CEEW's composite for CHART's districts, from the workbook's own formulas."""
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "blanked.xlsx"
@@ -87,11 +91,11 @@ def build_expected(workbook_path: str, districts: dict) -> None:
             rows.append({"area_code": match["area_code"], "area_name": match["name"], "hazard": h, "exposure": e,
                          "sensitivity": s, "adaptive_capacity": ac, "vulnerability_ratio": v,
                          "risk_index": risk, "risk": risk_norm, "rank": rank})  # fmt: skip
-    with EXPECTED.open("w", newline="") as handle:
+    with expected.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    print(f"{EXPECTED.name}: {len(rows)} districts from CEEW's formulas")
+    print(f"{expected.name}: {len(rows)} districts from CEEW's formulas")
 
 
 def main(argv: list[str]) -> None:
