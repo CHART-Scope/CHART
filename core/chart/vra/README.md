@@ -48,9 +48,11 @@ used) and an output hash, so the same inputs reproduce the same output hash.
 
 Verification: `pipelines/vra/data/mp-ceew/build.py --expected` recalculates
 CEEW's workbook with LibreOffice for CHART's 52 districts and writes
-`expected.csv`; the E2E tests load the workbook (through the upload and
-through `chart-load-vra`), run the assessment and require every component,
-the risk score and the rank to match.
+`expected.csv` next to the workbook; the E2E tests load the workbook
+(through the upload and through `chart-load-vra`), run the assessment and
+require every component, the risk score and the rank to match. The workbook
+and both files are partner data kept outside the repository, so these tests
+run only where `CHART_PARTNER_DATA` points at the private copy.
 
 ## Values
 
@@ -136,8 +138,9 @@ upserts the values at district level and stores a run in one step; it
 refuses a workbook naming an indicator or district CHART does not know, and
 exits non-zero when any row is rejected. Maihar, Mauganj and Pandhurna
 (formed 2023) have no CHART boundary yet, so their rows are left out. The
-committed workbook and `mp_ceew_vra.csv` are the draft of 24 Nov 2026; credit
-CEEW wherever these values are shown.
+current workbook is CEEW's draft of 24 Nov 2026. It is kept in private
+storage, never in this repository; credit CEEW wherever these values are
+shown.
 
 ## The Vulnerability page
 

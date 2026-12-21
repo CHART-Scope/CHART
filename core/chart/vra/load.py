@@ -1,6 +1,6 @@
 """Load CEEW's VRA workbook and run the assessment in one command.
 
-    chart-load-vra pipelines/vra/data/mp-ceew/ceew_vra_workbook_2026-11-24.xlsx
+    chart-load-vra "$CHART_PARTNER_DATA/mp-ceew/ceew_vra_workbook_2026-11-24.xlsx"
 
 Reads every "In composite" indicator from the workbook, syncs the catalogue,
 upserts the values for the frame's districts (a new vintage adds a value, a
