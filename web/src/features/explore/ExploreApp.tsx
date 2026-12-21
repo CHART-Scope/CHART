@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Icon, IconSprite, type IconName } from "@/components/Icon";
+import { IconSprite, type IconName } from "@/components/Icon";
+import { InlineSelect } from "@/components/InlineSelect";
 import { PrecisionBadge } from "@/components/PrecisionBadge";
 import { PrecisionInfoModal } from "@/components/PrecisionInfoModal";
 import { Tabs } from "@/components/Tabs";
@@ -22,7 +23,6 @@ import {
   type OutlookRatio,
   type ForecastMap,
   type PlaceForecast,
-  type PopulationMap,
 } from "@/lib/heatOutlookClient";
 import { listGeographies } from "@/lib/planningClient";
 import { loadWithOutlines } from "@/lib/mapOutlines";
@@ -30,14 +30,12 @@ import { loadWithOutlines } from "@/lib/mapOutlines";
 import { ExploreMap } from "./ExploreMap";
 import { PlaceSearch } from "./PlaceSearch";
 import { ForecastLine, type ForecastPoint } from "./ForecastLine";
-import { PrecisionMark } from "./PrecisionMark";
 import { SeasonalLine, type CyclePoint } from "./SeasonalLine";
 import { cached, prime } from "./exploreCache";
 import {
   COUNTRIES,
   MONTH_LABELS,
   containsPoint,
-  formatCount,
   countryOf,
   OUTCOMES,
   bandsFor,
@@ -318,21 +316,6 @@ export function ExploreApp() {
     };
   }, [frameKey, state.frame, state.outcome, childIds]);
 
-  // Who lives in the frame's areas, for the panel whatever the layer.
-  const [framePopulation, setFramePopulation] = useState<{
-    key: string;
-    data: PopulationMap;
-  } | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    populationRead(state.frame)
-      .then((data) => !cancelled && setFramePopulation({ key: state.frame, data }))
-      .catch(() => !cancelled && setFramePopulation(null));
-    return () => {
-      cancelled = true;
-    };
-  }, [state.frame]);
-
   // The forecast's months, from the frame's first forecast map.
   const forecastKey = `${state.frame}|${state.outcome}`;
   const [forecastInfo, setForecastInfo] = useState<{
@@ -550,12 +533,6 @@ export function ExploreApp() {
   const outlook = focusData?.outlook ?? null;
   const focusStale = focusData?.key !== focusKey;
   const bands = bandsFor(layer);
-  const peopleCounts =
-    framePopulation?.key === state.frame ? framePopulation.data : null;
-  const focusPeople =
-    peopleCounts?.counts[focusId] ??
-    (focusId === state.frame ? peopleCounts?.place : null) ??
-    null;
   const season = (outlook ?? outlookInfo)?.heat_season ?? null;
   const years = useMemo(() => monthsByYear(observedMonths), [observedMonths]);
   // Every observed year stays reachable, not just the picker's default five.
@@ -665,9 +642,7 @@ export function ExploreApp() {
       value: estimate?.value_percent ?? null,
       ratio: estimate?.ratio ?? null,
       when: observed?.month ? monthLabel(observed.month) : null,
-      detail: estimate?.ratio
-        ? `${estimate.ratio.kind === "odds_ratio" ? "Odds" : "Risk"} ratio ${estimate.ratio.value.toFixed(2)}`
-        : null,
+      detail: null,
       empty: estimate ? "No heat excess" : "–",
       message: estimate?.message ?? "No published estimate for this month",
     };
@@ -756,28 +731,36 @@ export function ExploreApp() {
 
           <section className={styles.section} aria-labelledby="explore-use-case">
             <h2 id="explore-use-case">Climate x health modeling use case</h2>
-            <dl className={styles.useCase}>
-              <div>
-                <dt>Climate hazard</dt>
-                <dd>Extreme heat</dd>
-              </div>
-              <div>
-                <dt>Health domain</dt>
-                <dd>Maternal, newborn and child health</dd>
-              </div>
-            </dl>
-            <h3 className={styles.fieldLabel}>Health outcome</h3>
-            <div className={styles.segmented} role="group" aria-label="Health outcome">
-              {OUTCOMES.map((item) => (
-                <button
-                  key={item.code}
-                  type="button"
-                  aria-pressed={state.outcome === item.code}
-                  onClick={() => update({ outcome: item.code })}
-                >
-                  {item.label}
-                </button>
-              ))}
+            <div className={styles.useCase}>
+              <InlineSelect
+                menu
+                label="Climate hazard"
+                aria-label="Climate hazard"
+                value="heat"
+                onChange={() => undefined}
+                options={[{ value: "heat", label: "Extreme heat" }]}
+              />
+              <InlineSelect
+                menu
+                label="Health domain"
+                aria-label="Health domain"
+                value="mnch"
+                onChange={() => undefined}
+                options={[
+                  { value: "mnch", label: "Maternal, newborn and child health" },
+                ]}
+              />
+              <InlineSelect
+                menu
+                label="Health outcome"
+                aria-label="Health outcome"
+                value={state.outcome}
+                onChange={(next) => update({ outcome: next })}
+                options={OUTCOMES.map((item) => ({
+                  value: item.code,
+                  label: item.label,
+                }))}
+              />
             </div>
           </section>
 
@@ -805,9 +788,6 @@ export function ExploreApp() {
           >
             <p className={styles.bigNumber} data-precision={hero.ratio?.precision}>
               {hero.value === null ? hero.empty : formatPercent(hero.value)}
-              {hero.value !== null && hero.ratio && (
-                <PrecisionMark ratio={hero.ratio} />
-              )}
             </p>
             <p className={styles.muted}>
               {hero.value === null
@@ -816,6 +796,13 @@ export function ExploreApp() {
               {hero.when ? ` · ${hero.when}` : ""}
             </p>
             {hero.detail && <p className={styles.heroDetail}>{hero.detail}</p>}
+            {hero.value !== null && hero.ratio && (
+              <p className={styles.heroDetail} data-testid="explore-ratio">
+                {hero.ratio.kind === "odds_ratio" ? "Odds" : "Risk"} ratio{" "}
+                {hero.ratio.value.toFixed(2)} (95% CI {hero.ratio.low.toFixed(2)}–
+                {hero.ratio.high.toFixed(2)})
+              </p>
+            )}
             {hero.value !== null && hero.ratio && (
               <div className={styles.precisionRow}>
                 <span>Precision:</span>
@@ -964,59 +951,6 @@ export function ExploreApp() {
               year={observedMonth?.slice(0, 4) ?? null}
             />
           </div>
-
-          {focusPeople && peopleCounts && (
-            <section className={styles.section} data-testid="explore-people">
-              <h2>People ({peopleCounts.year})</h2>
-              <dl className={styles.people}>
-                <div>
-                  <dt>Everyone</dt>
-                  <dd title={focusPeople.total.toLocaleString()}>
-                    {formatCount(focusPeople.total)}
-                  </dd>
-                </div>
-                <div>
-                  <dt>
-                    <Icon name="child" size={12} /> Under five
-                  </dt>
-                  <dd title={focusPeople.under5.toLocaleString()}>
-                    {formatCount(focusPeople.under5)}
-                  </dd>
-                </div>
-                <div>
-                  <dt>
-                    <Icon name="pregnant-woman" size={12} /> Women 15–49
-                  </dt>
-                  <dd title={focusPeople.women_15_49.toLocaleString()}>
-                    {formatCount(focusPeople.women_15_49)}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Per km²</dt>
-                  <dd>
-                    {focusPeople.area_km2
-                      ? Math.round(
-                          focusPeople.total / focusPeople.area_km2,
-                        ).toLocaleString()
-                      : "–"}
-                  </dd>
-                </div>
-              </dl>
-              <p className={styles.muted}>
-                <a href={peopleCounts.source_uri} target="_blank" rel="noreferrer">
-                  WorldPop
-                </a>{" "}
-                {peopleCounts.year} estimate from census data, 1 km grid summed over
-                this area ({peopleCounts.license}).
-              </p>
-            </section>
-          )}
-
-          <p className={styles.footnote}>
-            Estimates come from fitted temperature–health models applied to Copernicus
-            ERA5 temperatures (observed) and downscaled climate projections. They show
-            association, not proof of cause.
-          </p>
         </aside>
 
         <main className={styles.mapArea}>
@@ -1083,12 +1017,6 @@ export function ExploreApp() {
                     ? `${outcomeNoun(state.outcome)} · ${outlookInfo?.periods.find((p) => p.code === period)?.label ?? ""}${scenario ? `, ${tiers.get(scenario)?.toLowerCase()} emissions` : ""}`
                     : null
             }
-            people={(area) => {
-              const found = peopleCounts?.counts[area.geography_id ?? ""];
-              return found && peopleCounts
-                ? { ...found, year: peopleCounts.year }
-                : null;
-            }}
             frameView={frameView}
           />
           {mapError && (

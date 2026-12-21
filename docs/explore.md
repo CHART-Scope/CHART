@@ -15,29 +15,32 @@ and a toolbar with the breadcrumb (CHART toolkit › Climate x health risks),
 the place search and the country choice. The panel reads top to bottom, and
 nothing repeats:
 
-1. **Place**, then the **use case**: climate hazard (extreme heat), health
-   domain (maternal, newborn and child health) and the health outcome.
+1. **Place**, then the **use case** as the dashboard's labelled pill
+   dropdowns (design 02a): climate hazard (extreme heat), health domain
+   (maternal, newborn and child health) and the health outcome.
 2. **Climate attributable health risk**: the question the estimate answers,
    "What share of low birth weight cases in Kenya may be attributable to heat
    exposure?", following the outcome and place.
-3. **Time, as three tabs**: **Observed** (a past month, from Copernicus ERA5
+3. **Time, as three tabs** (the dashboard's shared outlook tabs): **Observed** (a past month, from Copernicus ERA5
    reanalysis), **Forecasted** (the Copernicus C3S seasonal forecast) and
    **Projected** (a future period under an emissions scenario, from ISIMIP
    climate models).
-4. **The estimate**, always there and following the tab: the share, its
-   precision bars (observed and projected), when it is for, and its ratio or
-   range.
-5. **That tab's controls only**: year and months for Observed (with the
+4. **The estimate**, always there and following the tab: the share, when it
+   is for, its ratio with the 95% interval, its range, and the dashboard's
+   precision badge.
+5. **That tab's controls only**: the dashboard's month picker (year dropdown
+   over the month grid) for Observed (with the
    official heat season and its source); the six months and their line for
    Forecasted; period length, period and emissions for Projected.
 6. **Seasonal cycle**, always, as context: the year against the average year
    (Observed), the average year (Forecasted), the period against 1981–2010
-   (Projected); then **How it changes** across periods (Projected only) and
-   **People**.
+   (Projected); then **How it changes** across periods (Projected only).
 
 The map shows the heat share only. The dashboard's context layers
-(temperature, heatwave days, population density) and the planning link are
-not part of the public view. Links from before (`layer=…`, `map=…`) open the
+(temperature, heatwave days, population density), population counts (panel
+and hover card) and the planning link are not part of the public view. Its
+classes are the dashboard's up to 20% (cream, gold, orange, magenta), then
+four deeper magenta steps to >35% so high projected shares stay apart. Links from before (`layer=…`, `map=…`) open the
 heat share for the same place, time and month.
 
 ## Historical and projected
@@ -59,19 +62,18 @@ info@scopeimpact.fi with the area filled in. The landing page links to it too.
 
 ## Precision
 
-Beside a place's estimate, signal bars show how firm it is: three for high,
-two for moderate, one for low precision, in green, amber and red (the design
-system's precision colours). These are the dashboard's classes,
-computed by the API from the 95% interval of the odds or risk ratio
-(`core/chart/risk/precision.py`, thresholds agreed with the health team);
-hovering or focusing shows a small card with the level, the interval and what
-it means. They follow the estimate as the tab, month, period or scenario
-changes. A forecast month carries the model's own interval at the central
-forecast (saved with each issue), so it shows its precision like an observed
-month; its "Range" line is a different uncertainty, the spread across
-forecast systems. A place shown as the mean of its places (Kenya as a whole)
-has no single interval and shows no bars. A low-precision
-figure is drawn a little softer. The map's colours do not carry precision.
+Under a place's estimate, the dashboard's precision badge (High, Moderate,
+Low) says how firm it is; it opens the same "what the levels mean" box as the
+dashboard. These are the dashboard's classes, computed by the API from the
+95% interval of the odds or risk ratio (`core/chart/risk/precision.py`,
+thresholds agreed with the health team), and the ratio and its interval are
+shown beside it. They follow the estimate as the tab, month, period or
+scenario changes. A forecast month carries the model's own interval at the
+central forecast (saved with each issue), so it shows its precision like an
+observed month; its "Range" line is a different uncertainty, the spread
+across forecast systems. A place shown as the mean of its places (Kenya as a
+whole) has no single interval and shows no badge. A low-precision figure is
+drawn a little softer. The map's colours do not carry precision.
 
 ## Next six months
 
@@ -109,19 +111,10 @@ heat season marked. Either picks the map's month, and the estimate follows.
 
 ## Population
 
-Every place's panel shows how many people live there: everyone, children
-under five and women aged 15–49, and the hover card repeats the area's
-counts. Figures
-come from WorldPop Global2 R2025A for 2025 (constrained, UN-adjusted, 1 km,
-CC BY 4.0), built from each country's census, summed over CHART's own
-boundaries by `core/scripts/worldpop_population.py` into
-`core/chart/population/worldpop_2025.json` (63 places in India, 337 in
-Kenya; small places weight the cells they partly cover). Kenya's national
-total is 56.8 million and its counties sum within 0.1%, its constituencies
-within 0.7%; Madhya Pradesh is 91.1 million and its divisions and districts
-sum within 0.01%. WorldPop applies one age structure across Madhya Pradesh,
-so its under-five and women shares are the same in every district there;
-Kenya's vary by place. Served at `GET /heat-outlook/{place}/population`.
+Public Explore shows no population. `GET /heat-outlook/{place}/population`
+(WorldPop Global2 R2025A, see `core/scripts/worldpop_population.py`) still
+serves the dashboard, and Explore reads a country's population map only for
+its outline, when a click lands outside the drawn areas.
 
 ## Finding a place
 

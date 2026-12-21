@@ -369,3 +369,93 @@ test("sending without the required answers goes to the first gap", async ({ page
   );
   expect(sent).toEqual([]);
 });
+
+test("cards with pictures line up at every width", async ({ page }) => {
+  // Real pictures of very different shapes: a tall one, a wide one, and one
+  // card with none.
+  const picture = (width: number, height: number, fill: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${fill}"/></svg>`;
+  const withPictures = [
+    {
+      ...actionItems[0],
+      thumbnail: { url: "x/images/tall.svg", filename: "tall.svg" },
+    },
+    {
+      ...actionItems[1],
+      thumbnail: { url: "x/images/wide.svg", filename: "wide.svg" },
+    },
+    flood,
+  ];
+  const api = await installFakeApi(page);
+  api.on(/^\/api\/setup$/, (route) => json(route, { requiresOnboarding: false }));
+  api.on(/^\/api\/chart\/actions$/, (route) =>
+    json(route, {
+      country: null,
+      source: "feed",
+      published_at: "",
+      items: withPictures,
+    }),
+  );
+  await page.route("**/api/chart/actions/files/images/*.svg", (route: Route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: route.request().url().includes("tall")
+        ? picture(300, 900, "#2f6f4e")
+        : picture(1600, 300, "#a3233f"),
+    }),
+  );
+
+  for (const width of [1440, 1100, 820, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/actions");
+    const cards = page.getByRole("list", { name: "Actions" }).getByRole("link");
+    await expect(cards).toHaveCount(3);
+    await expect(cards.locator("img")).toHaveCount(2);
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("img")].every((img) => img.complete),
+    );
+    const layout = await cards.evaluateAll((links) =>
+      links.map((link) => {
+        const card = link.getBoundingClientRect();
+        const tile = link.firstElementChild!.getBoundingClientRect();
+        const img = link.querySelector("img")?.getBoundingClientRect() ?? null;
+        const title = link.querySelector("h2")!.getBoundingClientRect();
+        return {
+          card: { x: card.x, y: card.y, w: card.width },
+          tile: { x: tile.x, y: tile.y, w: tile.width, h: tile.height },
+          img: img && { x: img.x, y: img.y, w: img.width, h: img.height },
+          titleTop: title.top,
+        };
+      }),
+    );
+    for (const item of layout) {
+      // Every tile is the same 190px band, flush with its card's border.
+      expect(item.tile.h).toBeCloseTo(190, 0);
+      expect(Math.abs(item.tile.w - item.card.w)).toBeLessThanOrEqual(2);
+      // A picture fills its tile exactly, whatever its own shape.
+      if (item.img) {
+        expect(item.img.x).toBeCloseTo(item.tile.x, 0);
+        expect(item.img.y).toBeCloseTo(item.tile.y, 0);
+        expect(item.img.w).toBeCloseTo(item.tile.w, 0);
+        expect(item.img.h).toBeCloseTo(item.tile.h, 0);
+      }
+    }
+    // Cards in a row start their titles on the same line.
+    const rows = new Map<number, number[]>();
+    for (const item of layout) {
+      const key = Math.round(item.card.y);
+      rows.set(key, [...(rows.get(key) ?? []), item.titleTop]);
+    }
+    for (const tops of rows.values())
+      expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+    // The picture keeps the card's rounded top corners.
+    await expect(cards.first()).toHaveCSS("overflow", "hidden");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    ).toBe(true);
+    await page.screenshot({
+      path: `../outputs/e2e/web/actions-pictures-${width}.png`,
+      fullPage: true,
+    });
+  }
+});

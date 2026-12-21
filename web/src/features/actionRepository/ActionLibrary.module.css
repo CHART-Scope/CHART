@@ -105,8 +105,10 @@
 .tile {
   position: relative;
   display: grid;
+  flex: none;
   place-items: center;
-  height: 190px;
+  height: var(--action-tile-height);
+  overflow: hidden;
   background: var(--color-nexus-tint);
 }
 
@@ -118,7 +120,11 @@
   overflow: hidden;
 }
 
+/* A picture of any shape fills the tile and is cropped to it. */
 .tile img {
+  position: absolute;
+  inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;

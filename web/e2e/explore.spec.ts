@@ -31,7 +31,9 @@ test("a visitor explores Kenya's observed months without signing in", async ({
   const estimate = page.getByTestId("explore-estimate");
   await expect(estimate).toContainText("Aug 2026");
   await expect(estimate).toContainText("14.7%");
-  await expect(estimate).toContainText("Odds ratio 1.19");
+  await expect(page.getByTestId("explore-ratio")).toHaveText(
+    "Odds ratio 1.19 (95% CI 1.02–1.35)",
+  );
   // Three times, as tabs; Observed is the one open.
   const tabs = page.getByRole("tablist", { name: "Time" }).getByRole("tab");
   await expect(tabs).toHaveText(["Observed", "Forecasted", "Projected"]);
@@ -39,24 +41,17 @@ test("a visitor explores Kenya's observed months without signing in", async ({
   // The dashboard's outlook tabs: the shared Tabs, nexus blue underline.
   await expect(tabs.first()).toHaveCSS("color", "rgb(56, 62, 233)");
   await expect(tabs.first()).toHaveCSS("border-bottom-width", "3px");
-  // Beside the figure, how firm it is: the dashboard's precision, in bars.
-  const precision = estimate.getByRole("img", { name: /precision/ });
-  await expect(precision).toHaveAttribute(
-    "aria-label",
-    "High precision: the 95% interval of the odds ratio is 1.02–1.35",
-  );
-  await expect(precision.locator("i[data-on]")).toHaveCount(3);
-  // And the dashboard's precision badge, which opens what the levels mean.
-  await estimate.getByRole("button", { name: "What high precision means" }).click();
+  // How firm it is: the dashboard's precision badge, no signal bars, which
+  // opens what the levels mean.
+  const precision = estimate.getByRole("button", { name: /precision means/ });
+  await expect(precision).toHaveAccessibleName("What high precision means");
+  await expect(precision).toContainText("High");
+  await expect(estimate.getByRole("img", { name: /precision/ })).toHaveCount(0);
+  await precision.click();
   const precisionInfo = page.getByRole("dialog");
   await expect(precisionInfo).toContainText(/precision/i);
   await page.keyboard.press("Escape");
   await expect(precisionInfo).toHaveCount(0);
-  // Green for high precision (the design system's success colour).
-  await expect(precision.locator("i[data-on]").first()).toHaveCSS(
-    "background-color",
-    "rgb(62, 174, 80)",
-  );
   await expect(
     page.getByText(
       /Hot season: Dec–Mar, peak in Feb \(Kenya Meteorological Department\)/,
@@ -97,10 +92,8 @@ test("a visitor explores Kenya's observed months without signing in", async ({
   await months.getByRole("button", { name: "Jun" }).click();
   await expect(estimate).toContainText("Jun 2026");
   // The figure at the top follows, its precision with it.
-  await expect(precision).toHaveAttribute(
-    "aria-label",
-    "High precision: the 95% interval of the odds ratio is 1.03–1.33",
-  );
+  await expect(page.getByTestId("explore-ratio")).toContainText("95% CI 1.03–1.33");
+  await expect(precision).toHaveAccessibleName("What high precision means");
   await expect(page).toHaveURL(/month=2026-06/);
   await expect.poll(() => mapReads().length).toBe(2);
   // Going back to a month already seen answers from memory, no reload.
@@ -150,7 +143,9 @@ test("selecting a county shows its seasonal cycle and projected change", async (
   // The figure at the top is now the period's, with its precision.
   await expect(page.getByTestId("explore-estimate")).toContainText("2041–2060");
   await expect(
-    page.getByTestId("explore-estimate").getByRole("img", { name: /precision/ }),
+    page
+      .getByTestId("explore-estimate")
+      .getByRole("button", { name: /precision means/ }),
   ).toHaveCount(1);
   const projection = page.getByTestId("explore-projection");
   // The baseline and the non-overlapping 20-year periods, not every window.
@@ -239,10 +234,12 @@ test("public Explore follows the design: heat share only, in the site's frame", 
   await expect(page.getByTestId("explore-question")).toHaveText(
     "What share of low birth weight cases in Kenya may be attributable to heat exposure?",
   );
-  await page
-    .getByRole("group", { name: "Health outcome" })
-    .getByRole("button", { name: "Under-five deaths" })
-    .click();
+  // The use case is the dashboard's labelled pill dropdowns (02a).
+  const outcome = page.getByRole("combobox", { name: "Health outcome" });
+  await expect(page.getByRole("combobox", { name: "Climate hazard" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Health domain" })).toBeVisible();
+  await outcome.click();
+  await page.getByRole("option", { name: "Under-five deaths" }).click();
   await expect(page.getByTestId("explore-question")).toContainText("under-five deaths");
   await expect(page.getByTestId("explore-question")).toHaveCSS(
     "font-family",
@@ -320,84 +317,20 @@ test("search reaches the other country, and Back walks the drill-down", async ({
   await expect(page.getByTestId("explore-act")).toHaveCount(0);
 });
 
-test("population counts for the place in the panel and hover card", async ({
+test("public Explore shows no population, in the panel or the hover card", async ({
   page,
 }) => {
   const { api } = await openExplore(
     page,
     "frame=geo-ke&place=geo-ke-kajiado&outcome=lbw",
   );
-  api.on(/^\/api\/chart\/heat-outlook\/geo-ke\/population$/, (route, url) => {
-    const measure = url.searchParams.get("measure") ?? "total";
-    const count = (index: number) => ({
-      total: 1_000_000 + index * 10_000,
-      under5: 130_000 + index * 1_000,
-      women_15_49: 250_000 + index * 2_000,
-      area_km2: 5_000,
-    });
-    const counts = Object.fromEntries(
-      fixtures.mapFrame.areas.map((area, index) => [area.geography_id, count(index)]),
-    );
-    return json(route, {
-      ...fixtures.mapFrame,
-      outcome: "lbw",
-      metric: `population_density_${measure}`,
-      unit: "people_per_km2",
-      measure,
-      measure_label: measure,
-      place: {
-        total: 57_000_000,
-        under5: 7_400_000,
-        women_15_49: 14_000_000,
-        area_km2: 580_000,
-      },
-      counts,
-      areas: fixtures.mapFrame.areas.map((area, index) => ({
-        ...area,
-        value_percent:
-          (measure === "under5" ? count(index).under5 : count(index).total) / 5_000,
-        missing_reason: null,
-      })),
-      source: "WorldPop Global2 R2025A, constrained, UN adjusted, 1 km",
-      source_uri: "https://hub.worldpop.org/project/categories?id=3",
-      license: "CC BY 4.0",
-      citation: "Bondarenko M. et al. (2025).",
-      year: 2025,
-    });
-  });
-  await page.reload();
+  await expect(page.getByTestId("explore-estimate")).toBeVisible();
+  await expect(page.getByTestId("explore-people")).toHaveCount(0);
+  await expect(page.getByText(/WorldPop|People \(/)).toHaveCount(0);
+  // Nor the old model footnote under the panel.
+  await expect(page.getByText(/Estimates come from fitted/)).toHaveCount(0);
 
-  // Whatever the layer, the place's people are in the panel, with the source.
-  const people = page.getByTestId("explore-people");
-  const kajiado = fixtures.mapFrame.areas.findIndex(
-    (area) => area.geography_id === "geo-ke-kajiado",
-  );
-  await expect(people).toContainText("People (2025)");
-  // Counts are short (1.0M, 132k) so long ones still fit; the exact count is
-  // on hover. Labels keep to one line, so the four figures share a row.
-  const total = 1_000_000 + kajiado * 10_000;
-  const everyone = people.locator("dd").first();
-  await expect(everyone).toHaveText(`${(total / 1e6).toFixed(1)}M`);
-  await expect(everyone).toHaveAttribute("title", total.toLocaleString());
-  const figureTops = await people
-    .locator("dd")
-    .evaluateAll((items) =>
-      items.map((item) => Math.round(item.getBoundingClientRect().top)),
-    );
-  expect(figureTops).toHaveLength(4);
-  expect(new Set(figureTops).size).toBe(1);
-  const fits = await people
-    .locator("dl")
-    .evaluate((list) => list.scrollWidth <= list.clientWidth + 1);
-  expect(fits).toBe(true);
-  await people.screenshot({ path: "../outputs/e2e/web/explore-people.png" });
-  await expect(people.getByRole("link", { name: "WorldPop" })).toHaveAttribute(
-    "href",
-    "https://hub.worldpop.org/project/categories?id=3",
-  );
-
-  // The hover card: the outcome's figure beside the estimate, and the
-  // area's children and women with the design team's icons.
+  // The hover card keeps the area's figure and rank, without people.
   const map = page.getByTestId("explore-map");
   const box = await map.boundingBox();
   if (!box) throw new Error("map not laid out");
@@ -407,19 +340,12 @@ test("population counts for the place in the panel and hover card", async ({
   const hover = page.getByTestId("explore-hover");
   await expect(hover).toContainText("Kajiado");
   await expect(hover).toContainText("of low-birth-weight births");
-  await expect(hover).toContainText("under five");
-  await expect(hover).toContainText("women 15–49");
-  await expect(hover).toContainText("WorldPop 2025");
-  await expect(hover.locator("use")).toHaveCount(3);
-  // Kajiado has no areas beneath it here, so no double-click is offered.
-  await expect(hover).not.toContainText("double-click");
+  await expect(hover).not.toContainText("under five");
+  await expect(hover).not.toContainText("WorldPop");
   await page.screenshot({ path: "../outputs/e2e/web/explore-hover.png" });
-  await page.mouse.move(box.x + 5, box.y + 5);
 
-  // Population is for the panel and hover only: never a public map layer.
-  expect(api.requests.some((item) => item.includes("population?measure=under5"))).toBe(
-    false,
-  );
+  // Nothing asks for population counts until a click lands outside the map.
+  expect(api.requests.some((item) => item.includes("/population"))).toBe(false);
 });
 
 test("the next six months: forecast map, months and the place's range", async ({
@@ -503,11 +429,9 @@ test("the next six months: forecast map, months and the place's range", async ({
   await expect(estimate).toContainText("Oct 2026 forecast");
   await expect(estimate).toContainText("Range 9.0%–15.0% across 3 forecast systems");
   // The month's precision, from the model's own interval, like an observed one.
-  const forecastPrecision = estimate.getByRole("img", { name: /precision/ });
-  await expect(forecastPrecision).toHaveAttribute(
-    "aria-label",
-    "High precision: the 95% interval of the odds ratio is 1.05–1.40",
-  );
+  const forecastPrecision = estimate.getByRole("button", { name: /precision means/ });
+  await expect(forecastPrecision).toHaveAccessibleName("What high precision means");
+  await expect(page.getByTestId("explore-ratio")).toContainText("95% CI 1.05–1.40");
   // The seasonal cycle stays as context: the place's average year.
   await expect(page.getByTestId("explore-seasonal-cycle")).toContainText(
     "average year",
@@ -551,11 +475,8 @@ test("the next six months: forecast map, months and the place's range", async ({
   await expect(page).toHaveURL(/view=forecast.*month=2026-11/);
   await expect(chips.nth(1)).toHaveAttribute("aria-pressed", "true");
   await expect(estimate).toContainText("Nov 2026 forecast");
-  await expect(forecastPrecision).toHaveAttribute(
-    "aria-label",
-    "Moderate precision: the 95% interval of the odds ratio is 0.60–4.50",
-  );
-  await expect(forecastPrecision.locator("i[data-on]")).toHaveCount(2);
+  await expect(forecastPrecision).toHaveAccessibleName("What moderate precision means");
+  await expect(page.getByTestId("explore-ratio")).toContainText("95% CI 0.60–4.50");
   // The row picks too, and the line follows.
   await months6.nth(2).click();
   await expect(page).toHaveURL(/view=forecast.*month=2026-12/);
@@ -593,7 +514,9 @@ test("the next six months: forecast map, months and the place's range", async ({
   });
 });
 
-test("a low-precision estimate shows one bar and reads softer", async ({ page }) => {
+test("a low-precision estimate shows a Low badge and reads softer", async ({
+  page,
+}) => {
   await openExplore(page, "frame=geo-ke&outcome=lbw");
   await page.route("**/api/chart/heat-outlook/geo-ke/observed?**", (route) => {
     const body = structuredClone(observedFixtures.observed["geo-ke|lbw|P|latest"]);
@@ -609,36 +532,21 @@ test("a low-precision estimate shows one bar and reads softer", async ({ page })
   await page.reload();
 
   const estimate = page.getByTestId("explore-estimate");
-  const precision = estimate.getByRole("img", { name: /precision/ });
-  await expect(precision).toHaveAttribute(
-    "aria-label",
-    "Low precision: the 95% interval of the odds ratio is 0.90–5.40",
-  );
-  await expect(precision.locator("i[data-on]")).toHaveCount(1);
-  // Red for low precision.
-  await expect(precision.locator("i[data-on]")).toHaveCSS(
-    "background-color",
-    "rgb(221, 46, 90)",
+  const badge = estimate.getByRole("button", { name: "What low precision means" });
+  await expect(badge).toContainText("Low");
+  await expect(page.getByTestId("explore-ratio")).toHaveText(
+    "Odds ratio 1.60 (95% CI 0.90–5.40)",
   );
   // The figure itself reads softer (a lighter maroon).
   await expect(estimate.locator("[data-precision='low']")).not.toHaveCSS(
     "color",
     "rgb(85, 17, 31)",
   );
-  // Hover shows a card: the level, the interval and what it means.
-  const card = precision.locator(":scope > span");
-  await expect(card).toHaveCSS("opacity", "0");
-  await precision.hover();
-  await expect(card).toHaveCSS("opacity", "1");
-  await expect(card).toContainText("Low precision");
-  await expect(card).toContainText("95% interval of the odds ratio: 0.90–5.40");
-  await expect(card).toContainText("treat the figure as a rough guide");
-  await page.waitForTimeout(200);
-  const at = (await estimate.boundingBox())!;
-  await page.screenshot({
-    path: "../outputs/e2e/web/explore-precision-card.png",
-    clip: { x: 0, y: Math.max(0, at.y - 80), width: 360, height: at.height + 100 },
-  });
+  // The badge opens the levels, the low one marked.
+  await badge.click();
+  await expect(page.getByRole("dialog")).toContainText(/low/i);
+  await page.screenshot({ path: "../outputs/e2e/web/explore-precision-card.png" });
+  await page.keyboard.press("Escape");
   await estimate.screenshot({ path: "../outputs/e2e/web/explore-precision-low.png" });
 });
 
@@ -736,23 +644,14 @@ test("Explore fits a phone screen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 860 });
   await openExplore(page, "frame=geo-ke&outcome=lbw");
   await expect(page.getByTestId("explore-estimate")).toBeVisible();
-  // The figure's precision bars and their card stay on screen.
+  // The figure's precision badge stays on screen.
   const row = page.getByTestId("explore-estimate");
-  const bars = row.getByRole("img", { name: /precision/ });
-  await expect(bars).toBeVisible();
+  const badge = row.getByRole("button", { name: /precision means/ });
+  await expect(badge).toBeVisible();
   const rowBox = (await row.boundingBox())!;
-  const barsBox = (await bars.boundingBox())!;
-  expect(barsBox.x + barsBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
-  await bars.focus();
-  const card = bars.locator(":scope > span");
-  await expect(card).toHaveCSS("opacity", "1");
-  const cardBox = (await card.boundingBox())!;
-  expect(cardBox.x).toBeGreaterThanOrEqual(0);
-  expect(cardBox.x + cardBox.width).toBeLessThanOrEqual(390);
-  await page.screenshot({
-    path: "../outputs/e2e/web/explore-phone-precision.png",
-    clip: { x: 0, y: Math.max(0, cardBox.y - 10), width: 390, height: 260 },
-  });
+  const badgeBox = (await badge.boundingBox())!;
+  expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
+  await row.screenshot({ path: "../outputs/e2e/web/explore-phone-precision.png" });
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   ).toBe(true);
@@ -787,8 +686,8 @@ test("after the first map, Explore asks only for values and keeps the outlines",
     .toBe(true);
 
   // Drawn from the kept outlines: the county under the pointer still answers.
-  await page.getByRole("combobox").fill("Kajiado");
-  await page.getByRole("combobox").press("Enter");
+  await page.getByRole("combobox", { name: "Search places" }).fill("Kajiado");
+  await page.getByRole("combobox", { name: "Search places" }).press("Enter");
   const map = page.getByTestId("explore-map");
   const box = (await map.boundingBox())!;
   await page.waitForTimeout(800);

@@ -88,8 +88,8 @@ for (const device of DEVICES) {
     } else {
       expect(panel.x + panel.width).toBeLessThanOrEqual(map.x + 1);
     }
-    // The panel scrolls to its last line (public Explore has no planning link).
-    const end = page.getByText(/They show association, not proof of cause/);
+    // The panel scrolls to its last block, the seasonal cycle.
+    const end = page.getByTestId("explore-seasonal-cycle");
     await end.scrollIntoViewIfNeeded();
     await expect(end).toBeInViewport();
 
@@ -112,7 +112,7 @@ for (const device of DEVICES) {
     expect(await fits()).toBe(true);
 
     // Search opens a list that stays on screen.
-    await page.getByRole("combobox").fill("Gar");
+    await page.getByRole("combobox", { name: "Search places" }).fill("Gar");
     const list = page.getByRole("listbox");
     await expect(list).toBeVisible();
     const listBox = (await list.boundingBox())!;
