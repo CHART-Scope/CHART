@@ -9,7 +9,7 @@ description = "CHART Python core shared modules (schema owner for SQLAlchemy)."
 requires-python = ">=3.11"
 dependencies = [
   "certifi>=2024.12.14",
-  "sqlalchemy>=2.0",
+  "sqlalchemy>=2.1.10",
   "psycopg[binary]>=3.1",
   "alembic>=1.13",
   "geoalchemy2>=0.21.0",
