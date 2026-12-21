@@ -41,8 +41,9 @@ async function openPublic(page: Page, path: string) {
     const found = generic.find((action) => url.pathname.endsWith(`/${action.id}`));
     return found ? json(route, found) : json(route, { error: "ACTION_NOT_FOUND" }, 404);
   });
+  // Pictures fail to load: their cards fall back to the action type's tile.
   await page.route("**/api/chart/actions/files/**", (route: Route) =>
-    route.fulfill({ status: 200, contentType: "image/png", body: Buffer.alloc(0) }),
+    route.fulfill({ status: 404, body: "" }),
   );
   await page.goto(path);
   return { api, authorized };
@@ -72,6 +73,9 @@ test("a visitor searches and filters the action repository", async ({ page }) =>
   // Card titles are Fira 600 at 17px; hazard tags are the pink tint.
   await expect(cards.first().getByRole("heading")).toHaveCSS("font-size", "17px");
   await expect(cards.first().getByRole("heading")).toHaveCSS("font-weight", "600");
+  // A picture that cannot load leaves the type's icon tile, not a broken image.
+  await expect(cards.first().locator("img")).toHaveCount(0);
+  await expect(cards.first()).toContainText("Behaviour change and communication");
   const tag = cards.first().getByRole("listitem").first();
   await expect(tag).toHaveText("Extreme heat");
   await expect(tag).toHaveCSS("background-color", "rgb(251, 233, 238)");

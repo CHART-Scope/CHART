@@ -187,6 +187,8 @@
   /* The summary column beside a form (Configure plan). */
   /* The guidance column beside the suggest form (frame 05a). */
   --suggest-aside: 370px;
+  /* The picture beside an action's title (frame 04a). */
+  --action-hero-image: 560px;
   --aside-width: 380px;
   /* The tallest a scrolling list in a card grows (Configure plan's districts). */
   --list-scroll-max: 620px;
