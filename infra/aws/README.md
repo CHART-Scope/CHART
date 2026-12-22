@@ -55,6 +55,9 @@ ORIGIN_HOST=origin.your-domain
 ORIGIN_VERIFY=value-from-terraform-output
 ```
 
+`KEYCLOAK_ADMIN_PASSWORD` is Keycloak's operator password. It has no default
+on a server: the deploy stops when it is missing.
+
 `CHART_ADMIN_INITIAL_PASSWORD` is the first password of the default `admin`
 account, changed at first sign-in. Keep `POSTGRES_PASSWORD` URL-safe and do
 not change it once a database volume exists.

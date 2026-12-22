@@ -8,8 +8,6 @@ const keycloakUrl = trimTrailingSlash(
 );
 const adminRealm = process.env.KEYCLOAK_ADMIN_REALM ?? "master";
 const targetRealm = process.env.KEYCLOAK_REALM ?? "chart";
-const adminUsername = process.env.KEYCLOAK_ADMIN_USERNAME ?? "admin";
-const adminPassword = process.env.KEYCLOAK_ADMIN_PASSWORD ?? "admin";
 const realmFile =
   process.env.KEYCLOAK_REALM_FILE ?? path.resolve(__dirname, "chart-realm.json");
 
@@ -481,12 +479,42 @@ function buildRealmSettings(realmSeed, configuredOrigin) {
   };
 }
 
+/**
+ * Keycloak's operator sign-in, which a deployment must set. Only local
+ * development falls back to the admin/admin of infra/docker-compose.yml.
+ * core/chart/identity/service.py has the same rule.
+ */
+function adminCredentials(env, baseUrl) {
+  const username = env.KEYCLOAK_ADMIN_USERNAME;
+  const password = env.KEYCLOAK_ADMIN_PASSWORD;
+  const local = [baseUrl, env.CHART_WEB_ORIGIN?.trim()]
+    .filter(Boolean)
+    .every((url) =>
+      ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname),
+    );
+  if (local) return { username: username || "admin", password: password || "admin" };
+  const missing = [
+    ["KEYCLOAK_ADMIN_USERNAME", username],
+    ["KEYCLOAK_ADMIN_PASSWORD", password],
+  ]
+    .filter(([, value]) => !value?.trim())
+    .map(([name]) => name);
+  if (missing.length > 0) {
+    throw new Error(
+      `Set ${missing.join(" and ")}: the realm sync signs in to Keycloak with them, ` +
+        "and only local development has a default.",
+    );
+  }
+  return { username, password };
+}
+
 async function getAdminToken() {
+  const { username, password } = adminCredentials(process.env, keycloakUrl);
   const body = new URLSearchParams({
     grant_type: "password",
     client_id: "admin-cli",
-    username: adminUsername,
-    password: adminPassword,
+    username,
+    password,
   });
   let response;
   try {
@@ -902,6 +930,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  adminCredentials,
   buildRealmSettings,
   signInRealmSettings,
   syncClientSettings,

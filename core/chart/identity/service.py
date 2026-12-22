@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import random
 import time
@@ -9,10 +10,16 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
+logger = logging.getLogger(__name__)
+
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
 
 class IdentityError(RuntimeError):
-    def __init__(self, code: str, status_code: int = 502) -> None:
-        super().__init__(code)
+    def __init__(
+        self, code: str, status_code: int = 502, message: str | None = None
+    ) -> None:
+        super().__init__(message or code)
         self.code = code
         self.status_code = status_code
 
@@ -220,10 +227,9 @@ def _config() -> IdentityConfig:
         "KEYCLOAK_ADMIN_URL",
         os.getenv("KEYCLOAK_SERVER_URL", "http://127.0.0.1:8080"),
     ).rstrip("/")
-    username = os.getenv("KEYCLOAK_ADMIN_USERNAME", "admin")
-    password = os.getenv("KEYCLOAK_ADMIN_PASSWORD", "admin")
-    if not base_url or not username or not password:
+    if not base_url:
         raise IdentityError("USER_IDENTITY_CONFIG_INVALID", 500)
+    username, password = _admin_credentials(base_url)
     return IdentityConfig(
         base_url=base_url,
         admin_realm=os.getenv("KEYCLOAK_ADMIN_REALM", "master"),
@@ -231,6 +237,37 @@ def _config() -> IdentityConfig:
         username=username,
         password=password,
         client_id=os.getenv("KEYCLOAK_CLIENT_ID", "chart-core"),
+    )
+
+
+def _admin_credentials(base_url: str) -> tuple[str, str]:
+    """Keycloak's operator sign-in, which a deployment must set.
+
+    Only local development falls back to the admin/admin of
+    infra/docker-compose.yml. infra/keycloak/sync-realm.js has the same rule.
+    """
+    names = ("KEYCLOAK_ADMIN_USERNAME", "KEYCLOAK_ADMIN_PASSWORD")
+    username, password = (os.getenv(name, "") for name in names)
+    if _is_local(base_url):
+        return username or "admin", password or "admin"
+    missing = [
+        name for name, value in zip(names, (username, password)) if not value.strip()
+    ]
+    if missing:
+        message = (
+            f"Set {' and '.join(missing)}: CHART signs in to Keycloak with them, "
+            "and only local development has a default."
+        )
+        logger.error(message)
+        raise IdentityError("USER_IDENTITY_CONFIG_INVALID", 500, message)
+    return username, password
+
+
+def _is_local(base_url: str) -> bool:
+    """Whether Keycloak and, when set, CHART's own address are this machine."""
+    urls = [base_url, os.getenv("CHART_WEB_ORIGIN", "").strip()]
+    return all(
+        urllib.parse.urlsplit(url).hostname in LOCAL_HOSTS for url in urls if url
     )
 
 

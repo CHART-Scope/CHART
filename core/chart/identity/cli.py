@@ -33,7 +33,7 @@ def main() -> None:
     try:
         recovered = recover_admin(username=username, email=email)
     except IdentityError as error:
-        parser.error(error.code)
+        parser.error(str(error))
 
     _restore_platform_admin(recovered.user_id, recovered.username, email)
     print(f"Recovered CHART administrator '{recovered.username}'.")
