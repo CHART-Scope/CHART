@@ -7,7 +7,9 @@ Every few seconds it
   country's Copernicus download),
 - every six hours queues a pull for any newly published ERA5 month a
   configured place lacks,
-- once a day rebuilds the seasonal forecast when C3S has a newer issue.
+- once a day rebuilds the seasonal forecast when C3S has a newer issue,
+- once a day reports this installation, unless its operator turned that off
+  (docs/telemetry.md).
 
 It is the only runner, so on start-up any pull still marked ``running`` was
 interrupted by the previous process and is recorded as failed; the dashboard
@@ -44,6 +46,7 @@ from chart.climate.requests import (
     reserve_queued_prediction_requests,
 )
 from chart.shared.db.session import get_session_factory
+from chart.telemetry.service import report_url, send_report
 
 from .climate_pull import run_climate_ingestion
 from .prediction import run_prediction_request
@@ -52,6 +55,7 @@ logger = logging.getLogger(__name__)
 
 #: Countries whose six-month forecast is kept current.
 FORECAST_COUNTRIES = ("IN", "KE")
+TELEMETRY_EVERY = timedelta(days=1)
 INTERRUPTED = "CLIMATE_PULL_INTERRUPTED"
 
 
@@ -92,6 +96,7 @@ class Worker:
         self._forecast: threading.Thread | None = None
         self._last_top_up: datetime | None = None
         self._last_forecast_check: datetime | None = None
+        self._last_telemetry: datetime | None = None
 
     # -- start-up -----------------------------------------------------------
 
@@ -117,6 +122,7 @@ class Worker:
         started["top_ups"] = self._queue_top_ups()
         started["pulls"] = self._dispatch_pull()
         started["forecasts"] = self._dispatch_forecast()
+        self._report_telemetry()
         self._touch_heartbeat()
         return started
 
@@ -248,6 +254,19 @@ class Worker:
                 build(country, issue, log=logger.info)
             except Exception:
                 logger.exception("Seasonal forecast build failed for %s", country)
+
+    # -- telemetry ----------------------------------------------------------
+
+    def _report_telemetry(self) -> None:
+        now = self.clock()
+        if not report_url() or (
+            self._last_telemetry is not None
+            and now - self._last_telemetry < TELEMETRY_EVERY
+        ):
+            return
+        self._last_telemetry = now
+        with get_session_factory()() as session:
+            send_report(session)
 
     # -- health -------------------------------------------------------------
 

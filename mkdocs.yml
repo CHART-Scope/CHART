@@ -92,6 +92,7 @@ nav:
   - Recommendations and AI: recommendations.md
   - Project:
       - Digital public good and licensing: licensing.md
+      - Telemetry: telemetry.md
 
 extra:
   generator: false

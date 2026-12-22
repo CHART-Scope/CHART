@@ -59,6 +59,9 @@ x-worker-environment: &worker-environment
   INFERENCE_LLM_MODEL: ${INFERENCE_LLM_MODEL:-}
   INFERENCE_LLM_API_KEY: ${INFERENCE_LLM_API_KEY:-}
   INFERENCE_LLM_TIMEOUT_SECONDS: "10"
+  # Daily installation report, on by default (docs/telemetry.md).
+  # `CHART_TELEMETRY_URL=` in .env.prod, left empty, turns it off.
+  CHART_TELEMETRY_URL: ${CHART_TELEMETRY_URL-https://chartforclimateaction.org/chart-core/telemetry/installations}
 
 services:
   chart-postgres:
@@ -269,6 +272,8 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       CHART_SUBMISSION_TOKEN: ${CHART_SUBMISSION_TOKEN:-}
       AIRTABLE_BASE_ID: ${AIRTABLE_BASE_ID:-}
+      # Only the server that counts installations (docs/telemetry.md).
+      CHART_TELEMETRY_COLLECT: ${CHART_TELEMETRY_COLLECT:-false}
       PORT: "3210"
     volumes:
       - chart-lbw-model:/models

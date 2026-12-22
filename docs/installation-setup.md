@@ -17,6 +17,13 @@ only for operating Keycloak and is not needed to set CHART up.
 **Set `CHART_ADMIN_INITIAL_PASSWORD` in `.env.prod` before the first deploy
 of a public server**, so it never starts on `admin`.
 
+## Before the first deploy: telemetry
+
+A deployed CHART reports once a day that it is running: a random id, its
+version and its database revision, never people, places or health data. To
+turn it off, put `CHART_TELEMETRY_URL=` (empty) in `.env.prod`
+([telemetry](telemetry.md)).
+
 ## First run
 
 Until setup is done, CHART's front page says this too, so whoever deployed it

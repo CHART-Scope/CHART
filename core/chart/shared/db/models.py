@@ -169,6 +169,8 @@ class SetupStateRecord(Base):
     collaborating_sector_ids: Mapped[list[str]] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"), nullable=False, default=list
     )
+    # Random, made only when this installation reports telemetry.
+    installation_id: Mapped[str | None] = mapped_column(String(36))
     selected_hazards: Mapped[list[dict]] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"), nullable=False, default=list
     )
@@ -1906,4 +1908,23 @@ class InvitationDepartment(Base):
     )
     department_id: Mapped[int] = mapped_column(
         ForeignKey("department.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class TelemetryInstallation(Base):
+    """The latest report of one installation that reports telemetry.
+
+    Filled only on the server that counts installations (docs/telemetry.md).
+    """
+
+    __tablename__ = "telemetry_installation"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    version: Mapped[str] = mapped_column(String(32), nullable=False)
+    schema_revision: Mapped[str] = mapped_column(String(64), nullable=False)
+    first_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
     )
