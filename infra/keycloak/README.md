@@ -20,10 +20,9 @@ application tables.
 
 Admin console: `http://localhost:8080` — `admin` / `admin` — realm `chart`
 
-CHART and `sync-realm.js` use `admin` / `admin` only when Keycloak and
-`CHART_WEB_ORIGIN` (when set) are both on `localhost`. Anywhere else, set
-`KEYCLOAK_ADMIN_USERNAME` and `KEYCLOAK_ADMIN_PASSWORD`; both stop with an
-error when either is missing.
+`sync-realm.js` uses `admin` / `admin` only when Keycloak and `CHART_WEB_ORIGIN`
+(when set) are both on `localhost`. Anywhere else, set `KEYCLOAK_ADMIN_USERNAME`
+and `KEYCLOAK_ADMIN_PASSWORD`; it stops with an error when either is missing.
 
 ## Sign-in
 

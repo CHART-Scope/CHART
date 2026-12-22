@@ -482,7 +482,6 @@ function buildRealmSettings(realmSeed, configuredOrigin) {
 /**
  * Keycloak's operator sign-in, which a deployment must set. Only local
  * development falls back to the admin/admin of infra/docker-compose.yml.
- * core/chart/identity/service.py has the same rule.
  */
 function adminCredentials(env, baseUrl) {
   const username = env.KEYCLOAK_ADMIN_USERNAME;

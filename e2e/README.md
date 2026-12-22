@@ -16,9 +16,7 @@ covering below and reading above, overlapping grants, the department rule,
 platform admins, invitation acceptance at first sign-in (and uninvited or
 unverified sign-ins creating nothing), no grant above one's own, editing and
 disabling members, revoked and expired invitations, department rows and
-ownership, isolation between workspaces, and the first-admin rule. It checks
-that `chart-admin-recover` stops without Keycloak's operator credentials
-outside local development, and signs in with the ones it is given. It also
+ownership, isolation between workspaces, and the first-admin rule. It also
 runs migrations 035 and 036 on a throwaway database in the local PostgreSQL
 service (`make postgres`), with evidence in `outputs/e2e/access/junit.xml`.
 
