@@ -1,13 +1,14 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/Button";
 import { dashboardPath } from "@/features/auth/dashboardPath";
 import { RequireAuth } from "@/features/auth/RequireAuth";
 import {
   exampleSetupSectors,
+  OnboardingPreview,
   OnboardingWizard,
   type OnboardingState,
   type SetupSector,
@@ -37,8 +38,18 @@ type PageState =
   | { phase: "error"; message: string };
 
 /** Setup is run by a signed-in administrator: on a new installation, the
- * default `admin` after changing its first password (docs/installation-setup.md). */
+ * default `admin` after changing its first password (docs/installation-setup.md).
+ * `?preview=1` opens the same wizard for review, saving nothing. */
 export default function OnboardingPage() {
+  return (
+    <Suspense fallback={null}>
+      <OnboardingRoute />
+    </Suspense>
+  );
+}
+
+function OnboardingRoute() {
+  if (useSearchParams().get("preview") === "1") return <OnboardingPreview />;
   return <RequireAuth>{(session) => <Onboarding session={session} />}</RequireAuth>;
 }
 

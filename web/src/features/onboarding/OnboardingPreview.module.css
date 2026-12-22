@@ -1,0 +1,60 @@
+/* The preview banner: the first row of the wizard's frame, always in view. Status colours
+   are a tint fill with full-strength text (docs/design-system.md). */
+.banner {
+  flex: none;
+  margin: 0;
+  padding: var(--space-3) var(--space-6);
+  background: var(--color-amber-tint);
+  color: var(--color-amber-text);
+  font-size: var(--fs-body);
+  text-align: center;
+}
+
+.banner strong {
+  margin-right: var(--space-2);
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+.page {
+  min-height: 100dvh;
+  background: var(--surface-app);
+}
+
+.card {
+  width: min(480px, calc(100% - 2 * var(--space-6)));
+  margin: var(--space-12) auto 0;
+  padding: var(--space-8);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  background: var(--surface-card);
+}
+
+.card > span {
+  color: var(--color-maroon);
+  font-family: var(--font-display);
+  font-size: var(--fs-eyebrow);
+  letter-spacing: var(--ls-eyebrow);
+  text-transform: uppercase;
+}
+
+.card h1 {
+  margin: var(--space-3) 0 var(--space-2);
+  color: var(--color-charcoal);
+  font-family: var(--font-display);
+  font-size: var(--fs-h1);
+  font-weight: 600;
+}
+
+.card p {
+  color: var(--color-text-muted);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
