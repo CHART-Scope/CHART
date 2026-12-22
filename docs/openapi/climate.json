@@ -1204,7 +1204,7 @@
             }
           }
         },
-        "description": "Accepts a public proposal (title, description and supporting evidence) into the private Airtable review queue with status Pending review. Nothing is published by this call: only a reviewer can tag and publish it, and pending rows never enter the public feed. Disabled (503) unless the installation configures a submission token."
+        "description": "Accepts a public suggestion (scope, title, summary, description, optional country detail, tags from the action base's own options, rationale, cost and evidence) into the private Airtable review queue of its scope's table with status Pending review. Free-text names and the submitter's details go only into the private reviewer note. Nothing is published by this call: only a reviewer can tag and publish it, and pending rows never enter the public feed. Disabled (503) unless the installation configures a submission token."
       }
     },
     "/actions": {
@@ -1213,7 +1213,7 @@
           "actions"
         ],
         "summary": "List published recommended actions",
-        "description": "Returns the reviewed actions from the public action feed (CHART_ACTIONS_URL), or the copy bundled with CHART when the feed cannot be read. With a geography, only actions for its country are returned, in that country's wording. Public; no sign-in required.",
+        "description": "Returns the reviewed actions from the public action feed (CHART_ACTIONS_URL), or the copy bundled with CHART when the feed cannot be read. With a geography, only actions for its country are returned, in that country's wording. With scope=generic, only the actions for every country, in generic wording (the public action repository). Public; no sign-in required.",
         "operationId": "read_actions_actions_get",
         "parameters": [
           {
@@ -1232,6 +1232,20 @@
               ],
               "title": "Geography"
             }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "generic"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Scope"
+            }
           }
         ],
         "responses": {
@@ -1241,6 +1255,50 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ActionList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/actions/{action_id}": {
+      "get": {
+        "tags": [
+          "actions"
+        ],
+        "summary": "Read one published generic action",
+        "description": "Returns one action that applies in every country, in its generic wording, as the public action repository opens it. Country-only actions and unpublished ids return 404 ACTION_NOT_FOUND. Public; no sign-in required.",
+        "operationId": "read_action_actions__action_id__get",
+        "parameters": [
+          {
+            "name": "action_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Action Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The action's text, tags, timing, cost, references and files.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionContent"
                 }
               }
             }
@@ -14019,11 +14077,35 @@
       },
       "Proposal": {
         "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "generic",
+              "IN",
+              "KE"
+            ],
+            "title": "Scope",
+            "default": "generic"
+          },
+          "submitter": {
+            "$ref": "#/components/schemas/Submitter",
+            "default": {
+              "name": "",
+              "organisation": "",
+              "email": ""
+            }
+          },
           "title": {
+            "type": "string",
+            "maxLength": 110,
+            "minLength": 3,
+            "title": "Title"
+          },
+          "summary": {
             "type": "string",
             "maxLength": 200,
             "minLength": 3,
-            "title": "Title"
+            "title": "Summary"
           },
           "description": {
             "type": "string",
@@ -14031,21 +14113,251 @@
             "minLength": 20,
             "title": "Description"
           },
-          "evidence": {
+          "description_in": {
             "type": "string",
-            "maxLength": 1000,
-            "minLength": 5,
-            "title": "Evidence"
+            "maxLength": 4000,
+            "title": "Description In",
+            "default": ""
+          },
+          "description_ke": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Description Ke",
+            "default": ""
+          },
+          "hazards": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "Extreme heat",
+                "Floods",
+                "Drought",
+                "Storms and cyclones",
+                "Ambient air pollution",
+                "Household air pollution",
+                "Sea level rise",
+                "Wildfire",
+                "Cold wave"
+              ]
+            },
+            "type": "array",
+            "title": "Hazards",
+            "default": []
+          },
+          "health_outcomes": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "Heatstroke and heat-related illness",
+                "Dehydration",
+                "Low birth weight",
+                "Preterm birth",
+                "Stillbirth",
+                "Maternal heat illness and pregnancy complications",
+                "Under-5 mortality",
+                "Respiratory illness",
+                "Communicable disease outbreaks",
+                "Vector-borne disease",
+                "Malnutrition",
+                "Mental health",
+                "Injury and displacement"
+              ]
+            },
+            "type": "array",
+            "title": "Health Outcomes",
+            "default": []
+          },
+          "target_populations": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "General population",
+                "Pregnant women",
+                "Postpartum mothers",
+                "Newborns and infants",
+                "Children under 5",
+                "Children",
+                "Adolescents",
+                "Women",
+                "Elderly (60+)",
+                "Outdoor workers",
+                "Commuters and people in public spaces",
+                "Patients at health facilities"
+              ]
+            },
+            "type": "array",
+            "title": "Target Populations",
+            "default": []
+          },
+          "timing": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "Before season",
+                "During season",
+                "After season",
+                "Year-round"
+              ]
+            },
+            "type": "array",
+            "title": "Timing",
+            "default": []
+          },
+          "action_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "Infrastructure: retrofit",
+                "Infrastructure: new construction",
+                "Supplies and commodities",
+                "Clinical services and protocols",
+                "Capacity building and training",
+                "Behaviour change and communication",
+                "Early warning and surveillance",
+                "Policy and regulation",
+                "Technology and data",
+                "Financing and social protection",
+                "Environment and nature-based",
+                "Planning and coordination"
+              ]
+            },
+            "type": "array",
+            "title": "Action Types",
+            "default": []
+          },
+          "levels": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "Individual",
+                "Household",
+                "Community",
+                "Health facility",
+                "Workplace",
+                "Sub-national (district / county)",
+                "National"
+              ]
+            },
+            "type": "array",
+            "title": "Levels",
+            "default": []
+          },
+          "departments": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Departments",
+            "default": []
+          },
+          "stakeholders": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Stakeholders",
+            "default": []
+          },
+          "stakeholders_in": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Stakeholders In",
+            "default": []
+          },
+          "stakeholders_ke": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Stakeholders Ke",
+            "default": []
+          },
+          "other_stakeholders": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Other Stakeholders",
+            "default": ""
+          },
+          "rationale": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Rationale",
+            "default": ""
+          },
+          "expected_outcomes": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Expected Outcomes",
+            "default": ""
+          },
+          "cost_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "No additional cost",
+                  "Low",
+                  "Medium",
+                  "High",
+                  "Variable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Level"
+          },
+          "cost_reasoning": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Cost Reasoning",
+            "default": ""
+          },
+          "references": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "References",
+            "default": ""
+          },
+          "case_studies": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Case Studies",
+            "default": ""
+          },
+          "decision_trigger": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Decision Trigger",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Note",
+            "default": ""
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "title",
-          "description",
-          "evidence"
+          "summary",
+          "description"
         ],
-        "title": "Proposal"
+        "title": "Proposal",
+        "description": "A suggested action, as the \"Suggest an action\" steps collect it.\n\nOnly the title, summary and description are required; tags come from the\nbase's own options (``vocabulary``). Reviewers check, edit and publish."
       },
       "ProviderModels": {
         "properties": {
@@ -15697,6 +16009,31 @@
           "cards"
         ],
         "title": "ShortTermRiskResponse"
+      },
+      "Submitter": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name",
+            "default": ""
+          },
+          "organisation": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Organisation",
+            "default": ""
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Email",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Submitter"
       },
       "TaxonomyResponse": {
         "properties": {

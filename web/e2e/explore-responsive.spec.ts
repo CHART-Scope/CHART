@@ -88,12 +88,13 @@ for (const device of DEVICES) {
     } else {
       expect(panel.x + panel.width).toBeLessThanOrEqual(map.x + 1);
     }
-    const act = page.getByRole("link", { name: /Plan for/ });
-    await act.scrollIntoViewIfNeeded();
-    await expect(act).toBeInViewport();
+    // The panel scrolls to its last block, the seasonal cycle.
+    const end = page.getByTestId("explore-seasonal-cycle");
+    await end.scrollIntoViewIfNeeded();
+    await expect(end).toBeInViewport();
 
     // Layers switch with a tap; the forecast's months stay on one row.
-    await page.getByRole("tab", { name: "Next 6 months" }).click();
+    await page.getByRole("tab", { name: "Forecasted" }).click();
     const picker = page
       .getByRole("group", { name: "Forecast month" })
       .getByRole("button");
@@ -111,7 +112,7 @@ for (const device of DEVICES) {
     expect(await fits()).toBe(true);
 
     // Search opens a list that stays on screen.
-    await page.getByRole("combobox").fill("Gar");
+    await page.getByRole("combobox", { name: "Search places" }).fill("Gar");
     const list = page.getByRole("listbox");
     await expect(list).toBeVisible();
     const listBox = (await list.boundingBox())!;

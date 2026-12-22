@@ -67,18 +67,21 @@ export type Band = { upper: number; label: string; color: string };
 
 /**
  * Heat-attributable share, percent of cases, in 5-point steps up to 35%.
- * Projected shares in Madhya Pradesh run 25-34% across its divisions; the
- * dashboard's top class (">15%") painted the whole state one colour.
+ * Up to 20% these are the dashboard's own classes and colours
+ * (`RISK_BANDS` in SpatialRiskMap), so a place reads the same on both. Above
+ * that the dashboard's top magenta deepens in four more steps: projected
+ * shares in Madhya Pradesh run 25-34%, and one ">15%" class painted the whole
+ * state one colour.
  */
 const SHARE_BANDS: Band[] = [
-  { upper: 5, label: "0–5%", color: "#fbecd6" },
-  { upper: 10, label: "5–10%", color: "#f6cf95" },
-  { upper: 15, label: "10–15%", color: "#f0a65e" },
-  { upper: 20, label: "15–20%", color: "#e27a3d" },
-  { upper: 25, label: "20–25%", color: "#c8502e" },
-  { upper: 30, label: "25–30%", color: "#a1302a" },
-  { upper: 35, label: "30–35%", color: "#741c27" },
-  { upper: Number.POSITIVE_INFINITY, label: ">35%", color: "#45101a" },
+  { upper: 5, label: "0–5%", color: "#f2edcf" },
+  { upper: 10, label: "5–10%", color: "#d9a441" },
+  { upper: 15, label: "10–15%", color: "#c4632a" },
+  { upper: 20, label: "15–20%", color: "#a3154f" },
+  { upper: 25, label: "20–25%", color: "#8a1244" },
+  { upper: 30, label: "25–30%", color: "#720f3a" },
+  { upper: 35, label: "30–35%", color: "#5a0b2e" },
+  { upper: Number.POSITIVE_INFINITY, label: ">35%", color: "#420822" },
 ];
 
 /** Monthly mean of daily maximum temperature, °C. */
@@ -132,7 +135,8 @@ export function formatCount(value: number): string {
   return `${Math.round(value)}`;
 }
 
-const NO_VALUE_COLOR = "#d9d6d0";
+/** The dashboard's "Unavailable" grey. */
+const NO_VALUE_COLOR = "#dedbd4";
 
 export function bandsFor(layer: ExploreLayer): Band[] {
   if (layer === "tmax") return TEMPERATURE_BANDS;

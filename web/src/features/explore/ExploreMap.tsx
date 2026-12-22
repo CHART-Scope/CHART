@@ -11,7 +11,6 @@ import { Icon, type IconName } from "@/components/Icon";
 
 import {
   areaValueText,
-  formatCount,
   colorFor,
   geometryBounds,
   rankText,
@@ -71,13 +70,6 @@ type Props = {
    * (Explore moves there), false to offer "not covered yet" at the point.
    */
   onOutside?: (lngLat: [number, number]) => Promise<boolean>;
-  /** The area's people, from WorldPop, when known. */
-  people?: (area: MapArea) => {
-    total: number;
-    under5: number;
-    women_15_49: number;
-    year: number;
-  } | null;
 };
 
 type Hover = { area: MapArea; x: number; y: number; flip: boolean };
@@ -97,7 +89,6 @@ export function ExploreMap({
   caption,
   childLabel,
   note,
-  people,
   onOutside,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
@@ -432,25 +423,6 @@ export function ExploreMap({
             <span className={styles.tooltipRank}>{note(hover.area)}</span>
           )}
           {rank && <span className={styles.tooltipRank}>{rank}</span>}
-          {(() => {
-            const found = people?.(hover.area);
-            return found ? (
-              <span className={styles.tooltipPeople}>
-                <span title="Children under five">
-                  <Icon name="child" size={18} /> {formatCount(found.under5)}
-                  <small>under five</small>
-                </span>
-                <span title="Women aged 15 to 49">
-                  <Icon name="pregnant-woman" size={18} />{" "}
-                  {formatCount(found.women_15_49)}
-                  <small>women 15–49</small>
-                </span>
-                <small className={styles.tooltipSource}>
-                  of {formatCount(found.total)} people · WorldPop {found.year}
-                </small>
-              </span>
-            ) : null;
-          })()}
           <small className={styles.tooltipHint}>
             {(() => {
               const below = childLabel?.(hover.area.geography_id ?? "");

@@ -68,16 +68,67 @@ export async function listActions(
   return (await response.json()) as ActionList;
 }
 
-export async function submitProposal(proposal: {
+/** The public action repository: the actions for every country, in generic wording. */
+export async function listGenericActions(signal?: AbortSignal): Promise<ActionList> {
+  const response = await authFetch("/api/chart/actions?scope=generic", {
+    auth: false,
+    signal,
+  });
+  if (!response.ok) throw new Error("The action repository could not be loaded.");
+  return (await response.json()) as ActionList;
+}
+
+/** One generic action by id; null when it is not published. */
+export async function getAction(
+  id: string,
+  signal?: AbortSignal,
+): Promise<Action | null> {
+  const response = await authFetch(`/api/chart/actions/${encodeURIComponent(id)}`, {
+    auth: false,
+    signal,
+  });
+  if (response.status === 404 || response.status === 422) return null;
+  if (!response.ok) throw new Error("The action could not be loaded.");
+  return (await response.json()) as Action;
+}
+
+/** A suggested action, as POST /actions/submissions takes it. */
+export type Suggestion = {
+  scope: "generic" | "IN" | "KE";
+  submitter: { name: string; organisation: string; email: string };
   title: string;
+  summary: string;
   description: string;
-  evidence: string;
-}) {
+  description_in: string;
+  description_ke: string;
+  hazards: string[];
+  health_outcomes: string[];
+  target_populations: string[];
+  timing: string[];
+  action_types: string[];
+  levels: string[];
+  departments: string[];
+  stakeholders: string[];
+  stakeholders_in: string[];
+  stakeholders_ke: string[];
+  other_stakeholders: string;
+  rationale: string;
+  expected_outcomes: string;
+  cost_level: CostLevel | null;
+  cost_reasoning: string;
+  references: string;
+  case_studies: string;
+  decision_trigger: string;
+  note: string;
+};
+
+/** Send a suggestion for review; throws unless it was recorded as pending review. */
+export async function submitSuggestion(suggestion: Suggestion) {
   const response = await authFetch("/api/chart/actions/submissions", {
     method: "POST",
     auth: false,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(proposal),
+    body: JSON.stringify(suggestion),
   });
   if (response.status !== 201 || (await response.json()).status !== "pending_review") {
     throw new Error("Action submission unconfirmed.");

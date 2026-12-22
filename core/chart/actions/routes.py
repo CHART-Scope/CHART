@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Path, Query, Response
@@ -11,8 +11,16 @@ from starlette.concurrency import run_in_threadpool
 from chart.shared.db.models import AppGeography
 from chart.shared.db.session import get_session_factory
 
-from .feed import find_asset, find_document, list_actions, read_asset, read_document
-from .schemas import ActionList
+from .feed import (
+    find_action,
+    find_asset,
+    find_document,
+    list_actions,
+    read_asset,
+    read_document,
+)
+from .schemas import ActionContent, ActionList
+from .vocabulary import SCOPE_TABLES
 from .submissions import Proposal, SubmissionError, notify_reviewer, submit_proposal
 
 router = APIRouter(tags=["actions"])
@@ -28,19 +36,40 @@ async def submit_action(
         raise HTTPException(
             status_code=503, detail="ACTION_SUBMISSION_UNAVAILABLE"
         ) from exc
-    background.add_task(notify_reviewer, record_id)
+    background.add_task(notify_reviewer, record_id, SCOPE_TABLES[proposal.scope])
     return {"status": "pending_review"}
 
 
 @router.get("/actions", response_model=ActionList)
 async def read_actions(
     geography: Annotated[str | None, Query(max_length=128)] = None,
+    scope: Literal["all", "generic"] = "all",
 ) -> ActionList:
-    """Every published action, or those for a place's country in its wording."""
+    """Every published action, or those for a place's country in its wording.
 
+    ``scope=generic`` keeps only the actions for every country, in generic
+    wording: the public action repository. It takes no geography.
+    """
+
+    if scope == "generic" and geography:
+        raise HTTPException(status_code=422, detail="SCOPE_TAKES_NO_GEOGRAPHY")
     country = await run_in_threadpool(_country_of, geography) if geography else None
     # The first read (or a refresh) fetches the feed over HTTP.
-    return await run_in_threadpool(list_actions, country)
+    return await run_in_threadpool(
+        lambda: list_actions(country, generic_only=scope == "generic")
+    )
+
+
+@router.get("/actions/{action_id}", response_model=ActionContent)
+async def read_action(
+    action_id: Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,64}$")],
+) -> ActionContent:
+    """One generic action, as the public action repository opens it."""
+
+    action = await run_in_threadpool(find_action, action_id)
+    if action is None:
+        raise HTTPException(status_code=404, detail="ACTION_NOT_FOUND")
+    return action
 
 
 @router.get(

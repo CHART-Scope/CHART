@@ -1,0 +1,335 @@
+/* The public site's frame: the dark header with the lime CHART wordmark,
+   the footer and the contact dialog, shared by the landing page, Explore,
+   the action repository and the guest Learning hub. Values follow the
+   "CHART user flow" design canvas (frames 01, 02a, 04, 05a). */
+
+.page {
+  /* Side gutter: 24px on phones, growing with the window to 120px, so
+     content never runs to the edge on a laptop. Content stays at most
+     1592px wide, as in the design. */
+  --gutter: var(--page-gutter);
+  --content: calc(var(--content-max) + 2 * var(--gutter));
+  min-height: 100dvh;
+  background: var(--surface-page-alt);
+  color: var(--color-charcoal);
+  font-family: var(--font-body);
+}
+
+/* ---- Header (shared with public workspace pages) ---- */
+
+.header {
+  /* Pages outside .page (the full-height Explore view) get the same gutter. */
+  --gutter: var(--page-gutter);
+  --content: calc(var(--content-max) + 2 * var(--gutter));
+  flex-shrink: 0;
+  background: var(--surface-inverse);
+  font-family: var(--font-body);
+}
+
+.nav {
+  max-width: var(--content);
+  min-height: 68px;
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 32px;
+}
+
+.brand {
+  color: var(--color-lime);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+}
+
+.nav .brand {
+  flex: 1 1 auto;
+}
+
+.navLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+}
+
+.navLinks a {
+  padding: 6px 0;
+  border-bottom: 2px solid transparent;
+  color: var(--color-white);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: border-color 0.2s var(--ease-out-soft);
+}
+
+.navLinks a:hover,
+.navLinks a[aria-current="page"] {
+  border-bottom-color: var(--color-lime);
+}
+
+.navActions {
+  display: flex;
+  gap: 12px;
+}
+
+/* ---- Footer ---- */
+
+.footer {
+  background: var(--surface-inverse);
+  color: var(--color-on-dark-muted);
+}
+
+.footerTop {
+  max-width: var(--content);
+  margin: 0 auto;
+  padding: 56px var(--gutter) 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 40px;
+}
+
+.footerTop p {
+  max-width: 300px;
+  margin-top: 14px;
+  font-size: var(--fs-body-lg);
+  line-height: 1.6;
+}
+
+.resources {
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: var(--fs-body-lg);
+}
+
+.resources h2 {
+  margin-bottom: 4px;
+  color: var(--color-white);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.resources a {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  color: var(--color-on-dark-muted);
+}
+
+.resources a:hover {
+  color: var(--color-white);
+}
+
+.footerBottom {
+  width: calc(100% - 2 * var(--gutter));
+  max-width: 1592px;
+  margin: 44px auto 0;
+  padding: 22px 0 32px;
+  border-top: 1px solid #44464b;
+  color: var(--color-text-light);
+  font-size: var(--fs-body);
+}
+
+/* ---- Contact dialog ---- */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.form > label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.form input[type="text"],
+.form input[type="email"],
+.form textarea {
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-body-lg);
+  font-weight: 400;
+}
+
+.form input[type="text"],
+.form input[type="email"] {
+  height: var(--control-input);
+}
+
+.form textarea {
+  resize: vertical;
+}
+
+.form fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: none;
+}
+
+.form legend {
+  margin-bottom: 8px;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.reason {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-body);
+  cursor: pointer;
+  transition:
+    border-color 0.15s var(--ease-out-soft),
+    background-color 0.15s var(--ease-out-soft);
+}
+
+.reason:has(input:checked) {
+  border-color: var(--color-nexus);
+  background: var(--color-nexus-tint);
+}
+
+.reason input {
+  accent-color: var(--color-nexus);
+}
+
+.formActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+/* ---- Public workspace pages (Learning hub signed out) ---- */
+
+.publicContent {
+  padding: var(--space-6) var(--space-8);
+  animation: enter 0.35s var(--ease-out-soft) both;
+}
+
+/* ---- Phones and small tablets ---- */
+
+@media (max-width: 900px) {
+  /* The header is two rows: the wordmark and the buttons, then the links in
+     one line that scrolls sideways and bleeds to the window edge, so the cut
+     off last link shows there is more. */
+  .nav {
+    padding-top: var(--space-3);
+    padding-bottom: var(--space-2);
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .navLinks {
+    order: 1;
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    gap: var(--space-6);
+    margin: 0 calc(-1 * var(--gutter));
+    padding: 0 var(--gutter);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .navLinks::-webkit-scrollbar {
+    display: none;
+  }
+
+  .navLinks a {
+    flex-shrink: 0;
+  }
+
+  .footerTop {
+    padding-top: var(--space-8);
+    gap: var(--space-8);
+  }
+
+  .footerBottom {
+    margin-top: var(--space-8);
+  }
+
+  .publicContent {
+    padding: var(--space-4);
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .publicContent {
+    animation: none;
+  }
+}
+
+/* ---- Page body and breadcrumb (frames 04, 04a, 05) ---- */
+
+.body {
+  max-width: var(--content);
+  margin: 0 auto;
+  padding: var(--space-6) var(--gutter) var(--space-16);
+  animation: enter 0.35s var(--ease-out-soft) both;
+}
+
+.breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-6);
+  padding: 0;
+  list-style: none;
+  color: var(--color-text-muted);
+  font-size: var(--fs-body);
+}
+
+.breadcrumb li {
+  display: flex;
+  gap: var(--space-2);
+  max-width: 48ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.breadcrumb li + li::before {
+  content: "›";
+  color: var(--color-text-light);
+}
+
+.breadcrumb a {
+  color: var(--color-text-muted);
+}
+
+.breadcrumb a:hover {
+  color: var(--color-charcoal);
+}
+
+.breadcrumb [aria-current="page"] {
+  color: var(--color-charcoal);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .body {
+    animation: none;
+  }
+}

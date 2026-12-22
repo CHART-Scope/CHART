@@ -8,7 +8,7 @@ import { IconSprite } from "@/components/Icon";
 import { RequireAuth } from "@/features/auth/RequireAuth";
 import { WorkspaceSessionProvider } from "@/features/auth/WorkspaceSession";
 import { buttonClassName } from "@/components/Button";
-import publicStyles from "@/features/landing/Landing.module.css";
+import publicStyles from "@/features/publicSite/PublicSite.module.css";
 import {
   getStoredAuthSession,
   restoreAuthSession,

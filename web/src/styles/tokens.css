@@ -43,6 +43,9 @@
   --color-env-tint: rgba(74, 97, 51, 0.12);
   --color-sem-behaviour-tint: rgba(91, 42, 198, 0.1);
   --color-maroon-tint: rgba(85, 17, 31, 0.1);
+  /* Climate hazard tags on action cards (frames 04, 04a). */
+  --color-hazard: #a3233f;
+  --color-hazard-tint: #fbe9ee;
 
   /* Sequential classes for relative indices (the vulnerability map): one
      warm ramp built from amber and maroon, lightness falling as risk rises,
@@ -157,6 +160,8 @@
   /* Display type: landing hero, landing sections, page titles, cards. */
   --fs-display-1: 64px;
   --fs-display-2: 34px;
+  /* Public page titles (frames 04, 04a). */
+  --fs-page-title: 44px;
   --fs-title: 28px;
   --fs-title-card: 22px;
   --fs-subhead: 19px;
@@ -180,6 +185,11 @@
   --page-gutter: clamp(24px, 6vw, 120px);
   --content-max: 1592px;
   /* The summary column beside a form (Configure plan). */
+  /* The guidance column beside the suggest form (frame 05a). */
+  --suggest-aside: 370px;
+  /* The picture beside an action's title (frame 04a). */
+  --action-hero-image: 560px;
+  --action-tile-height: 190px;
   --aside-width: 380px;
   /* The tallest a scrolling list in a card grows (Configure plan's districts). */
   --list-scroll-max: 620px;

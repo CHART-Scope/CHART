@@ -1,14 +1,16 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Icon, IconSprite, type IconName } from "@/components/Icon";
-import { dashboardHref } from "@/features/dashboard/dashboardNavigation";
-import { rememberReturnPath } from "@/lib/authClient";
+import { IconSprite, type IconName } from "@/components/Icon";
+import { InlineSelect } from "@/components/InlineSelect";
+import { PrecisionBadge } from "@/components/PrecisionBadge";
+import { PrecisionInfoModal } from "@/components/PrecisionInfoModal";
+import { Tabs } from "@/components/Tabs";
+import { MonthYearPicker } from "@/features/dashboard/MonthYearPicker";
+import { PublicBreadcrumb, PublicHeader } from "@/features/publicSite";
 import type { MapResponse } from "@/lib/dashboardClient";
 import {
-  fetchClimateLayer,
   fetchForecast,
   fetchForecastMap,
   fetchPopulation,
@@ -16,14 +18,11 @@ import {
   fetchHeatOutlookMap,
   fetchObservedRisk,
   fetchObservedRiskMap,
-  type ClimateLayer,
   type HeatOutlook,
   type ObservedRisk,
   type OutlookRatio,
   type ForecastMap,
   type PlaceForecast,
-  type PopulationMap,
-  type PopulationMeasure,
 } from "@/lib/heatOutlookClient";
 import { listGeographies } from "@/lib/planningClient";
 import { loadWithOutlines } from "@/lib/mapOutlines";
@@ -31,17 +30,12 @@ import { loadWithOutlines } from "@/lib/mapOutlines";
 import { ExploreMap } from "./ExploreMap";
 import { PlaceSearch } from "./PlaceSearch";
 import { ForecastLine, type ForecastPoint } from "./ForecastLine";
-import { PrecisionMark } from "./PrecisionMark";
 import { SeasonalLine, type CyclePoint } from "./SeasonalLine";
 import { cached, prime } from "./exploreCache";
 import {
-  CLIMATE_LAYERS,
   COUNTRIES,
   MONTH_LABELS,
-  POPULATION_MEASURES,
-  densityBandsFor,
   containsPoint,
-  formatCount,
   countryOf,
   OUTCOMES,
   bandsFor,
@@ -77,15 +71,11 @@ type State = {
   outcome: string;
   /** The time an estimate is for: past months, the next six, or a period. */
   time: TimeView;
-  /** What the map is shaded by; temperature and heatwave days are past months. */
-  show: MapShow;
   month: string | null;
   period: string | null;
   scenario: string | null;
   /** Years per projection period: 5, 10 or 20. */
   length: number;
-  /** Who the population layer counts. */
-  people: PopulationMeasure;
 };
 
 const LAYERS: { code: ExploreLayer; label: string; hint: string }[] = [
@@ -93,16 +83,6 @@ const LAYERS: { code: ExploreLayer; label: string; hint: string }[] = [
     code: "observed",
     label: "Observed heat share",
     hint: "Share of cases linked to heat in a past month, from ERA5 temperatures and the fitted health model.",
-  },
-  {
-    code: "tmax",
-    label: "Temperature",
-    hint: "Monthly mean of the daily maximum air temperature, from Copernicus ERA5-Land at about 9 km. Context only: the health estimates use the data their models were fitted on.",
-  },
-  {
-    code: "heat_days",
-    label: "Heatwave days",
-    hint: "India: days whose maximum reached 40 °C (IMD's threshold; its full heatwave definition also needs 4.5 °C above normal, which this count does not test). Kenya: days in runs of 3 or more at or above the county's KMD threshold (Nairobi 32 °C, Mombasa 36, Kisumu 37, Turkana, Marsabit and Mandera 38; 35 °C elsewhere). From ERA5-Land; context only.",
   },
   {
     code: "forecast",
@@ -114,21 +94,17 @@ const LAYERS: { code: ExploreLayer; label: string; hint: string }[] = [
     label: "Projected heat share",
     hint: "Average share linked to heat in a future period under an emissions scenario.",
   },
-  {
-    code: "population",
-    label: "Population",
-    hint: "People per km², from WorldPop 2025 (1 km grid built from each census and UN-adjusted). Counts for each area are in the hover card and the panel.",
-  },
 ];
 
 type TimeView = "observed" | "forecast" | "projection";
-type MapShow = "heat" | "tmax" | "heat_days" | "population";
 
 const TIME_VIEWS: { code: TimeView; label: string }[] = [
   { code: "observed", label: "Observed" },
-  { code: "forecast", label: "Next 6 months" },
-  { code: "projection", label: "Projections" },
+  { code: "forecast", label: "Forecasted" },
+  { code: "projection", label: "Projected" },
 ];
+
+const TIME_TABS = TIME_VIEWS.map((item) => ({ value: item.code, label: item.label }));
 
 /** Sources named once, beside the view they feed. */
 const TIME_SOURCES: Record<TimeView, { name: string; href: string }> = {
@@ -146,33 +122,18 @@ const TIME_SOURCES: Record<TimeView, { name: string; href: string }> = {
   },
 };
 
-const MAP_SHOWS: { code: MapShow; label: string; pastOnly?: boolean }[] = [
-  { code: "heat", label: "Heat share" },
-  { code: "tmax", label: "Temperature", pastOnly: true },
-  { code: "heat_days", label: "Heatwave days", pastOnly: true },
-  { code: "population", label: "Population" },
-];
-
-/** The map layer a time view and a map choice come to. */
-function layerOf(time: TimeView, show: MapShow): ExploreLayer {
-  if (show === "population") return "population";
-  if ((show === "tmax" || show === "heat_days") && time === "observed") return show;
-  return time;
-}
-
 /** The design team's figure for each outcome's affected group. */
 function exposedFigure(outcome: string): IconName {
   return outcome === "lbw" ? "newborn" : "child";
 }
 
-function outcomeNoun(outcome: string): string {
-  return outcome === "lbw" ? "of low-birth-weight births" : "of under-five deaths";
+/** The outcome as the design's question names it (frame 02a). */
+function questionNoun(outcome: string): string {
+  return outcome === "lbw" ? "low birth weight cases" : "under-five deaths";
 }
 
-/** Names that depend on the country's own definition. */
-function layerLabel(layer: ExploreLayer, country: string | undefined): string | null {
-  if (layer === "heat_days" && country === "IN") return "Days ≥ 40 °C";
-  return null;
+function outcomeNoun(outcome: string): string {
+  return outcome === "lbw" ? "of low-birth-weight births" : "of under-five deaths";
 }
 
 function readState(): State {
@@ -184,21 +145,15 @@ function readState(): State {
   const time = (TIME_VIEWS.find((item) => item.code === params.get("view"))?.code ??
     TIME_VIEWS.find((item) => item.code === legacy)?.code ??
     "observed") as TimeView;
-  const show = (MAP_SHOWS.find((item) => item.code === params.get("map"))?.code ??
-    MAP_SHOWS.find((item) => item.code === legacy)?.code ??
-    "heat") as MapShow;
   return {
     frame: params.get("frame") ?? COUNTRIES[0].start,
     selected: params.get("place"),
     outcome: params.get("outcome") ?? "lbw",
     time,
-    show,
     month: params.get("month"),
     period: params.get("period"),
     scenario: params.get("scenario"),
     length: Number(params.get("length")) || 20,
-    people: (POPULATION_MEASURES.find((item) => item.code === params.get("people"))
-      ?.code ?? "total") as PopulationMeasure,
   };
 }
 
@@ -213,12 +168,10 @@ function writeState(state: State) {
   if (state.selected) params.set("place", state.selected);
   params.set("outcome", state.outcome);
   params.set("view", state.time);
-  if (state.show !== "heat") params.set("map", state.show);
   if (state.month) params.set("month", state.month);
   if (state.period) params.set("period", state.period);
   if (state.scenario) params.set("scenario", state.scenario);
   params.set("length", String(state.length));
-  if (state.show === "population") params.set("people", state.people);
   const next = `/explore?${params}`;
   if (`${window.location.pathname}${window.location.search}` === next) return;
   const current = new URLSearchParams(window.location.search);
@@ -247,12 +200,6 @@ const outlookRead = (
       scenario: scenario ?? undefined,
     }),
   );
-const climateRead = (geo: string, layer: ClimateLayer, month?: string | null) =>
-  cached(`climate|${geo}|${layer}|${month ?? ""}`, () =>
-    loadWithOutlines(geo, (geometry) =>
-      fetchClimateLayer(geo, null, layer, month, geometry),
-    ),
-  );
 
 const forecastMapRead = (geo: string, outcome: string, month?: string | null) =>
   cached(`forecast-map|${geo}|${outcome}|${month ?? ""}`, () =>
@@ -263,9 +210,10 @@ const forecastMapRead = (geo: string, outcome: string, month?: string | null) =>
 const forecastRead = (geo: string, outcome: string) =>
   cached(`forecast|${geo}|${outcome}`, () => fetchForecast(geo, outcome));
 
-const populationRead = (geo: string, measure: PopulationMeasure) =>
-  cached(`population|${geo}|${measure}`, () =>
-    loadWithOutlines(geo, (geometry) => fetchPopulation(geo, measure, geometry)),
+/** Who lives in a frame's areas: the panel's counts and the map's hit test. */
+const populationRead = (geo: string) =>
+  cached(`population|${geo}|total`, () =>
+    loadWithOutlines(geo, (geometry) => fetchPopulation(geo, "total", geometry)),
   );
 
 /** The first of the frame and its children that has the read. */
@@ -292,13 +240,9 @@ export function ExploreApp() {
   const [places, setPlaces] = useState<ExplorePlace[]>([]);
   const [map, setMap] = useState<MapResponse | null>(null);
   const [mapLoading, setMapLoading] = useState(true);
+  const [precisionOpen, setPrecisionOpen] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
   const [frameInfo, setFrameInfo] = useState<FrameInfo | null>(null);
-  const [climateInfo, setClimateInfo] = useState<{
-    key: string;
-    months: string[];
-    newest: string | null;
-  } | null>(null);
   const [focusData, setFocusData] = useState<{
     key: string;
     observed: ObservedRisk | null;
@@ -312,7 +256,8 @@ export function ExploreApp() {
     setState((current) => ({ ...current, ...patch }));
   }, []);
 
-  const layer = layerOf(state.time, state.show);
+  // Public Explore maps the heat share only: no context layers.
+  const layer: ExploreLayer = state.time;
   useEffect(() => writeState(state), [state]);
   useEffect(() => {
     const restore = () => setState(readState());
@@ -371,21 +316,6 @@ export function ExploreApp() {
     };
   }, [frameKey, state.frame, state.outcome, childIds]);
 
-  // Who lives in the frame's areas, for the panel whatever the layer.
-  const [framePopulation, setFramePopulation] = useState<{
-    key: string;
-    data: PopulationMap;
-  } | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    populationRead(state.frame, "total")
-      .then((data) => !cancelled && setFramePopulation({ key: state.frame, data }))
-      .catch(() => !cancelled && setFramePopulation(null));
-    return () => {
-      cancelled = true;
-    };
-  }, [state.frame]);
-
   // The forecast's months, from the frame's first forecast map.
   const forecastKey = `${state.frame}|${state.outcome}`;
   const [forecastInfo, setForecastInfo] = useState<{
@@ -440,33 +370,6 @@ export function ExploreApp() {
     };
   }, [focusId, state.outcome]);
 
-  const climateView = CLIMATE_LAYERS.includes(layer);
-  const climateKey = `${state.frame}|${layer}`;
-  useEffect(() => {
-    if (!climateView) return;
-    let cancelled = false;
-    const climateLayer = layer as ClimateLayer;
-    climateRead(state.frame, climateLayer)
-      .then((response) => {
-        if (cancelled) return;
-        // The newest month is the same read under its own name.
-        if (response.month)
-          prime(`climate|${state.frame}|${climateLayer}|${response.month}`, response);
-        setClimateInfo({
-          key: climateKey,
-          months: response.available_months,
-          newest: response.month,
-        });
-      })
-      .catch(
-        () =>
-          !cancelled && setClimateInfo({ key: climateKey, months: [], newest: null }),
-      );
-    return () => {
-      cancelled = true;
-    };
-  }, [climateView, climateKey, state.frame, layer]);
-
   const frameReady = frameInfo?.key === frameKey;
   const outlookInfo = frameReady ? frameInfo.outlook : null;
   const observedMonths = frameReady ? frameInfo.months : [];
@@ -476,18 +379,7 @@ export function ExploreApp() {
       : frameReady
         ? frameInfo.newest
         : null;
-  const climateReady = climateInfo?.key === climateKey;
-  const climateMonths = climateReady ? climateInfo.months : [];
-  // A month chosen on another layer carries over when this one holds it.
-  const climateMonth =
-    state.month && climateMonths.includes(state.month)
-      ? state.month
-      : observedMonth && climateMonths.includes(observedMonth)
-        ? observedMonth
-        : climateReady
-          ? climateInfo.newest
-          : null;
-  const month = climateView ? climateMonth : observedMonth;
+  const month = observedMonth;
 
   const baselineCode =
     outlookInfo?.period_summary.find((row) => row.is_baseline)?.period ?? null;
@@ -529,21 +421,8 @@ export function ExploreApp() {
         load: () => forecastMapRead(geo, outcome, forecastMonth),
       };
     }
-    if (layer === "population")
-      return {
-        key: `population|${geo}|${state.people}`,
-        load: () => populationRead(geo, state.people),
-      };
-    if (climateView) {
-      if (!climateMonth) return null;
-      return {
-        key: `climate-map|${geo}|${layer}|${climateMonth}`,
-        load: () => climateRead(geo, layer as ClimateLayer, climateMonth),
-      };
-    }
-    if (!frameReady) return null;
     if (layer === "projection") {
-      if (!period) return null;
+      if (!frameReady || !period) return null;
       return {
         key: `outlook-map|${geo}|${outcome}|${period}|${scenario ?? ""}`,
         load: () =>
@@ -557,14 +436,23 @@ export function ExploreApp() {
           ),
       };
     }
+    // The observed map does not wait for the frame's months: without a month
+    // in the link it asks for the newest (the API's default), in parallel with
+    // the panel's reads; a linked month is asked for directly, and only a month
+    // the frame turns out not to hold falls back to the newest.
+    const held = !frameReady || observedMonths.includes(state.month ?? "");
+    const chosen =
+      state.month && held && !(frameReady && state.month === frameInfo.newest)
+        ? state.month
+        : null;
     return {
-      key: `observed-map|${geo}|${outcome}|${observedMonth ?? ""}`,
+      key: `observed-map|${geo}|${outcome}|${chosen ?? "latest"}`,
       load: () =>
         loadWithOutlines(geo, (geometry) =>
           fetchObservedRiskMap(
             geo,
             null,
-            { outcome, month: observedMonth ?? undefined },
+            { outcome, month: chosen ?? undefined },
             geometry,
           ),
         ),
@@ -591,17 +479,13 @@ export function ExploreApp() {
       .catch(() => {
         if (cancelled) return;
         setMap(null);
-        setMapError(
-          climateView
-            ? "No ERA5-Land months are loaded for this area yet."
-            : "No published estimates for this area and choice.",
-        );
+        setMapError("No published estimates for this area and choice.");
       })
       .finally(() => !cancelled && setMapLoading(false));
     return () => {
       cancelled = true;
     };
-  }, [mapKey, layer, climateView]);
+  }, [mapKey, layer]);
 
   // The focused place: its month, seasonal cycle and change over periods.
   const focusKey = `${focusId}|${state.outcome}|${observedMonth ?? ""}|${period ?? ""}|${scenario ?? ""}`;
@@ -648,32 +532,11 @@ export function ExploreApp() {
   const observed = focusData?.observed ?? null;
   const outlook = focusData?.outlook ?? null;
   const focusStale = focusData?.key !== focusKey;
-  const bands =
-    layer === "population" ? densityBandsFor(state.people) : bandsFor(layer);
-  const peopleCounts =
-    framePopulation?.key === state.frame ? framePopulation.data : null;
-  const focusPeople =
-    peopleCounts?.counts[focusId] ??
-    (focusId === state.frame ? peopleCounts?.place : null) ??
-    null;
+  const bands = bandsFor(layer);
   const season = (outlook ?? outlookInfo)?.heat_season ?? null;
-  const years = useMemo(
-    () => monthsByYear(climateView ? climateMonths : observedMonths),
-    [climateView, climateMonths, observedMonths],
-  );
-  const year = month?.slice(0, 4) ?? [...years.keys()].at(-1) ?? null;
-  const planHref = dashboardHref({
-    geographyId: state.frame,
-    adminUnit: state.selected,
-    outcome: state.outcome,
-    choices: {
-      view: layer === "projection" ? "projection" : "observed",
-      month: observedMonth ?? undefined,
-      period: period ?? undefined,
-      scenario: scenario ?? undefined,
-    },
-  });
-
+  const years = useMemo(() => monthsByYear(observedMonths), [observedMonths]);
+  // Every observed year stays reachable, not just the picker's default five.
+  const observedYearsBack = Math.max(years.size - 1, 0);
   const open = (id: string) => {
     const hasChildren = children(places, id).length > 0;
     update(hasChildren ? { frame: id, selected: null } : { selected: id });
@@ -692,7 +555,7 @@ export function ExploreApp() {
     const roots = places.filter((place) => !place.parentId);
     try {
       for (const root of roots) {
-        const frame = await populationRead(root.id, "total");
+        const frame = await populationRead(root.id);
         const hit = frame.areas.find((area) => containsPoint(area.geometry, point));
         const place = hit?.geography_id ? placeById.get(hit.geography_id) : undefined;
         if (place) {
@@ -727,13 +590,6 @@ export function ExploreApp() {
         high: null,
         tmax: null,
       }));
-  // What the map is shaded by: past-only choices fall back to the heat share.
-  const shown: MapShow =
-    MAP_SHOWS.find((item) => item.code === state.show)?.pastOnly &&
-    state.time !== "observed"
-      ? "heat"
-      : state.show;
-
   // The one estimate at the top, for whichever time is chosen.
   const projectionPart = outlook?.period_summary
     .find((row) => row.period === period)
@@ -786,9 +642,7 @@ export function ExploreApp() {
       value: estimate?.value_percent ?? null,
       ratio: estimate?.ratio ?? null,
       when: observed?.month ? monthLabel(observed.month) : null,
-      detail: estimate?.ratio
-        ? `${estimate.ratio.kind === "odds_ratio" ? "Odds" : "Risk"} ratio ${estimate.ratio.value.toFixed(2)}`
-        : null,
+      detail: null,
       empty: estimate ? "No heat excess" : "–",
       message: estimate?.message ?? "No published estimate for this month",
     };
@@ -819,10 +673,10 @@ export function ExploreApp() {
   return (
     <div className={styles.shell}>
       <IconSprite />
-      <header className={styles.topbar}>
-        <Link href="/" className={styles.brand}>
-          CHART
-        </Link>
+      <PublicHeader active="explore" />
+      <div className={styles.topbar}>
+        <PublicBreadcrumb items={[{ label: "Climate x health risks" }]} />
+        <span className={styles.toolLabel}>Geography</span>
         <PlaceSearch places={places} frameId={state.frame} onPick={pickPlace} />
         <div className={styles.countries} role="group" aria-label="Country">
           {COUNTRIES.map((country) => (
@@ -843,14 +697,7 @@ export function ExploreApp() {
             </button>
           ))}
         </div>
-        <a
-          href="/auth/signin"
-          className={styles.signIn}
-          onClick={() => rememberReturnPath(planHref)}
-        >
-          Sign in to plan
-        </a>
-      </header>
+      </div>
 
       <div className={styles.body}>
         <aside className={styles.panel} aria-label="Explore controls">
@@ -882,35 +729,57 @@ export function ExploreApp() {
             </button>
           )}
 
-          <section className={styles.section}>
-            <h2>Health outcome</h2>
-            <div className={styles.segmented} role="group" aria-label="Health outcome">
-              {OUTCOMES.map((item) => (
-                <button
-                  key={item.code}
-                  type="button"
-                  aria-pressed={state.outcome === item.code}
-                  onClick={() => update({ outcome: item.code })}
-                >
-                  {item.label}
-                </button>
-              ))}
+          <section className={styles.section} aria-labelledby="explore-use-case">
+            <h2 id="explore-use-case">Climate x health modeling use case</h2>
+            <div className={styles.useCase}>
+              <InlineSelect
+                menu
+                label="Climate hazard"
+                aria-label="Climate hazard"
+                value="heat"
+                onChange={() => undefined}
+                options={[{ value: "heat", label: "Extreme heat" }]}
+              />
+              <InlineSelect
+                menu
+                label="Health domain"
+                aria-label="Health domain"
+                value="mnch"
+                onChange={() => undefined}
+                options={[
+                  { value: "mnch", label: "Maternal, newborn and child health" },
+                ]}
+              />
+              <InlineSelect
+                menu
+                label="Health outcome"
+                aria-label="Health outcome"
+                value={state.outcome}
+                onChange={(next) => update({ outcome: next })}
+                options={OUTCOMES.map((item) => ({
+                  value: item.code,
+                  label: item.label,
+                }))}
+              />
             </div>
           </section>
 
-          <div className={styles.timeTabs} role="tablist" aria-label="Time">
-            {TIME_VIEWS.map((item) => (
-              <button
-                key={item.code}
-                type="button"
-                role="tab"
-                aria-selected={state.time === item.code}
-                onClick={() => update({ time: item.code })}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+          <section className={styles.riskHead} aria-labelledby="explore-risk">
+            <h2 id="explore-risk">Climate attributable health risk</h2>
+            <p className={styles.question} data-testid="explore-question">
+              What share of <strong>{questionNoun(state.outcome)}</strong> in{" "}
+              <strong>{focus?.name ?? "this place"}</strong> may be attributable to heat
+              exposure?
+            </p>
+          </section>
+
+          <Tabs
+            className={styles.timeTabs}
+            ariaLabel="Time"
+            items={TIME_TABS}
+            value={state.time}
+            onChange={(next) => update({ time: next })}
+          />
 
           <section
             className={`${styles.section} ${styles.hero}`}
@@ -919,9 +788,6 @@ export function ExploreApp() {
           >
             <p className={styles.bigNumber} data-precision={hero.ratio?.precision}>
               {hero.value === null ? hero.empty : formatPercent(hero.value)}
-              {hero.value !== null && hero.ratio && (
-                <PrecisionMark ratio={hero.ratio} />
-              )}
             </p>
             <p className={styles.muted}>
               {hero.value === null
@@ -930,66 +796,44 @@ export function ExploreApp() {
               {hero.when ? ` · ${hero.when}` : ""}
             </p>
             {hero.detail && <p className={styles.heroDetail}>{hero.detail}</p>}
+            {hero.value !== null && hero.ratio && (
+              <p className={styles.heroDetail} data-testid="explore-ratio">
+                {hero.ratio.kind === "odds_ratio" ? "Odds" : "Risk"} ratio{" "}
+                {hero.ratio.value.toFixed(2)} (95% CI {hero.ratio.low.toFixed(2)}–
+                {hero.ratio.high.toFixed(2)})
+              </p>
+            )}
+            {hero.value !== null && hero.ratio && (
+              <div className={styles.precisionRow}>
+                <span>Precision:</span>
+                <PrecisionBadge
+                  level={hero.ratio.precision}
+                  aria-label={`What ${hero.ratio.precision} precision means`}
+                  onClick={() => setPrecisionOpen(true)}
+                />
+              </div>
+            )}
           </section>
+          <PrecisionInfoModal
+            open={precisionOpen}
+            onClose={() => setPrecisionOpen(false)}
+            activeLevel={hero.ratio?.precision}
+          />
 
           {state.time === "observed" && years.size > 0 && (
             <section className={styles.section}>
               <h2>Month</h2>
-              {years.size > 8 ? (
-                <select
-                  className={styles.yearSelect}
-                  aria-label="Year"
-                  value={year ?? ""}
-                  onChange={(event) =>
-                    update({
-                      month: (years.get(event.target.value) ?? []).at(-1) ?? null,
-                    })
-                  }
-                >
-                  {[...years.keys()].reverse().map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <div className={styles.chips} role="group" aria-label="Year">
-                  {[...years.keys()].map((item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      aria-pressed={item === year}
-                      onClick={() =>
-                        update({ month: (years.get(item) ?? []).at(-1) ?? null })
-                      }
-                    >
-                      {item}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className={styles.months} role="group" aria-label="Month">
-                {MONTH_LABELS.map((label, index) => {
-                  const key = `${year}-${String(index + 1).padStart(2, "0")}`;
-                  const held = (years.get(year ?? "") ?? []).includes(key);
-                  return (
-                    <button
-                      key={label}
-                      type="button"
-                      disabled={!held}
-                      aria-pressed={month === key}
-                      data-season={season?.months.includes(index + 1) || undefined}
-                      onClick={() => update({ month: key })}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
+              <MonthYearPicker
+                idPrefix="explore-month"
+                available={observedMonths}
+                observed={observedMonths}
+                value={month ?? ""}
+                yearsBack={observedYearsBack}
+                onChange={(next) => update({ month: next })}
+              />
               {season && (
                 <p className={styles.seasonNote}>
-                  <span className={styles.seasonSwatch} /> {season.label}:{" "}
-                  {seasonLabel(season.months)}, peak in{" "}
+                  {season.label}: {seasonLabel(season.months)}, peak in{" "}
                   {MONTH_LABELS[season.peak_month - 1]} (
                   {season.source_uri ? (
                     <a href={season.source_uri} target="_blank" rel="noreferrer">
@@ -1092,41 +936,6 @@ export function ExploreApp() {
             </section>
           )}
 
-          <section className={styles.section}>
-            <h2>Map shows</h2>
-            <div className={styles.mapShows} role="group" aria-label="Map shows">
-              {MAP_SHOWS.filter(
-                (item) => !item.pastOnly || state.time === "observed",
-              ).map((item) => (
-                <button
-                  key={item.code}
-                  type="button"
-                  aria-pressed={shown === item.code}
-                  onClick={() => update({ show: item.code })}
-                >
-                  {(item.code === "heat_days" &&
-                    layerLabel("heat_days", countryOf(frame)?.code)) ||
-                    item.label}
-                </button>
-              ))}
-            </div>
-            {shown === "population" && (
-              <div className={styles.subChoice} role="group" aria-label="People">
-                <span className={styles.subChoiceLabel}>Count</span>
-                {POPULATION_MEASURES.map((item) => (
-                  <button
-                    key={item.code}
-                    type="button"
-                    aria-pressed={state.people === item.code}
-                    onClick={() => update({ people: item.code })}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </section>
-
           {/* The seasonal cycle stays whatever the time: the place's year in context. */}
           <div aria-busy={focusStale} className={focusStale ? styles.stale : undefined}>
             <PlaceSummary
@@ -1142,72 +951,6 @@ export function ExploreApp() {
               year={observedMonth?.slice(0, 4) ?? null}
             />
           </div>
-
-          {focusPeople && peopleCounts && (
-            <section className={styles.section} data-testid="explore-people">
-              <h2>People ({peopleCounts.year})</h2>
-              <dl className={styles.people}>
-                <div>
-                  <dt>Everyone</dt>
-                  <dd title={focusPeople.total.toLocaleString()}>
-                    {formatCount(focusPeople.total)}
-                  </dd>
-                </div>
-                <div>
-                  <dt>
-                    <Icon name="child" size={12} /> Under five
-                  </dt>
-                  <dd title={focusPeople.under5.toLocaleString()}>
-                    {formatCount(focusPeople.under5)}
-                  </dd>
-                </div>
-                <div>
-                  <dt>
-                    <Icon name="pregnant-woman" size={12} /> Women 15–49
-                  </dt>
-                  <dd title={focusPeople.women_15_49.toLocaleString()}>
-                    {formatCount(focusPeople.women_15_49)}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Per km²</dt>
-                  <dd>
-                    {focusPeople.area_km2
-                      ? Math.round(
-                          focusPeople.total / focusPeople.area_km2,
-                        ).toLocaleString()
-                      : "–"}
-                  </dd>
-                </div>
-              </dl>
-              <p className={styles.muted}>
-                <a href={peopleCounts.source_uri} target="_blank" rel="noreferrer">
-                  WorldPop
-                </a>{" "}
-                {peopleCounts.year} estimate from census data, 1 km grid summed over
-                this area ({peopleCounts.license}).
-              </p>
-            </section>
-          )}
-
-          <section className={styles.section} data-testid="explore-act">
-            <h2>Act on it</h2>
-            <div className={styles.actRow}>
-              <a
-                className={styles.planButton}
-                href={planHref}
-                onClick={() => rememberReturnPath(planHref)}
-              >
-                Plan for {focus?.name ?? "this place"} →
-              </a>
-            </div>
-          </section>
-
-          <p className={styles.footnote}>
-            Estimates come from fitted temperature–health models applied to Copernicus
-            ERA5 temperatures (observed) and downscaled climate projections. They show
-            association, not proof of cause.
-          </p>
         </aside>
 
         <main className={styles.mapArea}>
@@ -1274,12 +1017,6 @@ export function ExploreApp() {
                     ? `${outcomeNoun(state.outcome)} · ${outlookInfo?.periods.find((p) => p.code === period)?.label ?? ""}${scenario ? `, ${tiers.get(scenario)?.toLowerCase()} emissions` : ""}`
                     : null
             }
-            people={(area) => {
-              const found = peopleCounts?.counts[area.geography_id ?? ""];
-              return found && peopleCounts
-                ? { ...found, year: peopleCounts.year }
-                : null;
-            }}
             frameView={frameView}
           />
           {mapError && (
@@ -1307,15 +1044,6 @@ export function ExploreApp() {
                 </span>
               ))}
             </div>
-            {layer === "population" && peopleCounts && (
-              <small className={styles.legendSource}>
-                Source:{" "}
-                <a href={peopleCounts.source_uri} target="_blank" rel="noreferrer">
-                  WorldPop {peopleCounts.year}
-                </a>{" "}
-                ({peopleCounts.license}), 1 km grid summed per area
-              </small>
-            )}
             <small className={styles.legendSource}>
               {layer === "observed" && month && (
                 <>
@@ -1323,27 +1051,6 @@ export function ExploreApp() {
                   <a href={TIME_SOURCES.observed.href} target="_blank" rel="noreferrer">
                     Copernicus ERA5
                   </a>
-                </>
-              )}
-              {climateView && month && (
-                <>
-                  {monthLabel(month)} ·{" "}
-                  <a
-                    href="https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Copernicus ERA5-Land
-                  </a>
-                  {layer === "heat_days" && season?.source_uri && (
-                    <>
-                      {" "}
-                      · thresholds:{" "}
-                      <a href={season.source_uri} target="_blank" rel="noreferrer">
-                        {season.source_name}
-                      </a>
-                    </>
-                  )}
                 </>
               )}
               {layer === "forecast" && forecastMonth && (

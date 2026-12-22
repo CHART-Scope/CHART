@@ -29,7 +29,7 @@ for (const [width, height] of [
     const nav = header.getByRole("navigation", { name: "Main navigation" });
     const brand = nav.getByRole("link", { name: "CHART home" });
     const logIn = nav.getByRole("button", { name: /Log in|Set up CHART|Please wait/ });
-    const links = nav.getByRole("link", { name: "Climate x health risks" });
+    const links = nav.getByRole("link", { name: "Climate x health modeling" });
 
     // Header: wordmark and buttons share the first row, links sit below.
     const headerBox = await box(header);
@@ -47,7 +47,7 @@ for (const [width, height] of [
     expect(logInBox.right).toBeLessThanOrEqual(width - 24 + 0.5);
     // The links are one line; the last one scrolls into view sideways.
     const linksRow = links.locator("xpath=..");
-    const last = nav.getByRole("link", { name: "Actions repository" });
+    const last = nav.getByRole("link", { name: "VRAs" });
     expect((await box(last)).top).toBe(linkBox.top);
     expect(await linksRow.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     await last.scrollIntoViewIfNeeded();
@@ -75,7 +75,8 @@ for (const [width, height] of [
       box(logos.nth(1)),
       box(logos.nth(2)),
     ]);
-    expect(second.top).toBe(first.top);
+    // Same row: equal tops, give or take sub-pixel rounding of the logos.
+    expect(second.top).toBeCloseTo(first.top, 0);
     expect(third.top).toBeGreaterThan(first.bottom);
     expect(first.height).toBe(80);
 
@@ -94,7 +95,7 @@ test("landing header stays one row on desktop", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   const brandBox = await box(nav.getByRole("link", { name: "CHART home" }));
-  const linkBox = await box(nav.getByRole("link", { name: "Actions repository" }));
+  const linkBox = await box(nav.getByRole("link", { name: "VRAs" }));
   const logInBox = await box(
     nav.getByRole("button", { name: /Log in|Set up CHART|Please wait/ }),
   );

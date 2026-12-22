@@ -17,15 +17,6 @@
   flex-shrink: 0;
 }
 
-.brand {
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 18px;
-  letter-spacing: 0.02em;
-  color: var(--color-env);
-  text-decoration: none;
-}
-
 .search {
   position: relative;
   flex: 1;
@@ -100,8 +91,7 @@
 
 .countries button,
 .segmented button,
-.chips button,
-.months button {
+.chips button {
   border: 1px solid var(--color-grey-mid);
   background: var(--color-white);
   color: var(--color-text);
@@ -114,21 +104,10 @@
 
 .countries button[aria-pressed="true"],
 .segmented button[aria-pressed="true"],
-.chips button[aria-pressed="true"],
-.months button[aria-pressed="true"] {
+.chips button[aria-pressed="true"] {
   background: var(--color-near-black);
   border-color: var(--color-near-black);
   color: var(--color-white);
-}
-
-.signIn {
-  padding: 8px 14px;
-  background: var(--color-nexus);
-  color: var(--color-white);
-  font-size: 14px;
-  text-decoration: none;
-  border-radius: 0.5rem;
-  white-space: nowrap;
 }
 
 .body {
@@ -189,179 +168,15 @@
   margin-bottom: 8px;
 }
 
-.months button {
-  padding: 4px 0;
-}
-
-.months button:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.months button[data-season] {
-  box-shadow: inset 0 -3px 0 var(--color-amber);
-}
-
 .seasonNote {
   margin: 10px 0 0;
   font-size: 12px;
   color: var(--color-text-dim);
 }
 
-.seasonSwatch {
-  display: inline-block;
-  width: 14px;
-  height: 3px;
-  vertical-align: middle;
-  background: var(--color-amber);
-}
-
 /* A low-precision estimate reads a little softer. */
 .bigNumber[data-precision="low"] {
   color: color-mix(in srgb, var(--color-maroon) 65%, var(--color-white));
-}
-
-/* Signal bars: three for high precision, two moderate, one low. */
-.precision {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 14px;
-  margin-left: 8px;
-  vertical-align: baseline;
-  cursor: help;
-}
-
-.precision i {
-  width: 4px;
-  border-radius: 1px;
-  background: var(--color-grey-mid);
-}
-
-.precision i:nth-child(1) {
-  height: 6px;
-}
-
-.precision i:nth-child(2) {
-  height: 10px;
-}
-
-.precision i:nth-child(3) {
-  height: 14px;
-}
-
-.precision {
-  position: relative;
-  outline: none;
-}
-
-/* The card on hover or keyboard focus: level in its colour, the interval,
-   and one line on what it means. */
-.precisionCard {
-  position: absolute;
-  z-index: 10;
-  bottom: calc(100% + 10px);
-  left: -14px;
-  display: grid;
-  gap: 3px;
-  width: 230px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  background: var(--surface-card);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
-  color: var(--color-text);
-  font-family: var(--font-body, inherit);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.4;
-  text-align: left;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(4px);
-  transition:
-    opacity 0.15s ease,
-    transform 0.15s ease;
-}
-
-.precisionCard::after {
-  content: "";
-  position: absolute;
-  top: 100%;
-  left: 18px;
-  width: 8px;
-  height: 8px;
-  border-right: 1px solid var(--border-subtle);
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--surface-card);
-  transform: translateY(-4px) rotate(45deg);
-}
-
-.precision:hover .precisionCard,
-.precision:focus-visible .precisionCard {
-  opacity: 1;
-  transform: none;
-}
-
-.precisionCard strong {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--font-display);
-  font-size: 13px;
-}
-
-.precisionCard strong::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.precision[data-level="high"] .precisionCard strong {
-  color: var(--color-success);
-}
-
-.precision[data-level="moderate"] .precisionCard strong {
-  color: var(--color-amber);
-}
-
-.precision[data-level="low"] .precisionCard strong {
-  color: var(--color-sem-low);
-}
-
-.precisionCard b {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.precision[data-align="end"] .precisionCard {
-  right: -8px;
-  left: auto;
-}
-
-.precision[data-align="end"] .precisionCard::after {
-  right: 10px;
-  left: auto;
-}
-
-.precisionCard small {
-  color: var(--color-text-muted);
-  font-size: 11px;
-}
-
-/* The design system's precision colours: green, amber, red. */
-.precision[data-level="high"] i[data-on] {
-  background: var(--color-success);
-}
-
-.precision[data-level="moderate"] i[data-on] {
-  background: var(--color-amber);
-}
-
-.precision[data-level="low"] i[data-on] {
-  background: var(--color-sem-low);
 }
 
 .periods li {
@@ -488,17 +303,6 @@
   color: var(--color-text-faint);
 }
 
-.yearSelect {
-  height: 32px;
-  margin-bottom: 8px;
-  padding: 0 10px;
-  border: 1px solid var(--color-grey-mid);
-  border-radius: 0.5rem;
-  background: var(--color-white);
-  font: inherit;
-  font-size: 13px;
-}
-
 /* Keyboard focus is always visible, distinct from the pressed state. */
 .shell button:focus-visible,
 .shell a:focus-visible,
@@ -551,37 +355,6 @@
 .stale {
   opacity: 0.55;
   transition: opacity 120ms ease;
-}
-
-.actRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.planButton,
-.secondaryButton {
-  display: inline-flex;
-  align-items: center;
-  padding: 8px 14px;
-  border-radius: 0.5rem;
-  font: inherit;
-  font-size: 14px;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.planButton {
-  border: 1px solid var(--color-nexus);
-  background: var(--color-nexus);
-  color: var(--color-white);
-}
-
-.secondaryButton {
-  border: 1px solid var(--color-grey-mid);
-  background: var(--color-white);
-  color: var(--color-text);
 }
 
 .mapProgress[data-active]::after {
@@ -731,12 +504,6 @@
   background: var(--color-nexus-tint);
 }
 
-.people div {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-}
-
 .legendSource {
   display: block;
   margin-bottom: 2px;
@@ -777,20 +544,14 @@
 }
 
 .segmented button,
-.chips button,
-.months button {
+.chips button {
   padding: 3px 10px;
   font-size: 12px;
-}
-.months {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 4px;
 }
 .bigNumber {
   margin: 0;
   font-family: var(--font-display);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-maroon);
   font-size: 30px;
   line-height: 1.1;
@@ -800,30 +561,7 @@
   color: var(--color-text-muted);
   font-size: 12px;
 }
-.people {
-  display: grid;
-  margin: 0;
-  grid-template-columns: repeat(4, auto);
-  justify-content: space-between;
-  gap: 6px 4px;
-  padding-right: 2px;
-}
-.people dt {
-  color: var(--color-text-muted);
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  font-size: 10.5px;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
-.people dd {
-  margin: 0;
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  font-size: 15px;
-}
+
 .periods {
   display: grid;
   margin: 0;
@@ -831,11 +569,6 @@
   list-style: none;
   gap: 3px;
   font-size: 12px;
-}
-.footnote {
-  color: var(--color-text-muted);
-  margin-top: 8px;
-  font-size: 11px;
 }
 
 /* ---- Hover card ---- */
@@ -874,32 +607,6 @@
 .tooltipCaption {
   display: block;
   color: var(--color-text-muted);
-}
-
-.tooltipPeople {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px 10px;
-  padding-top: 6px;
-  border-top: 1px solid var(--color-grey-light);
-}
-
-.tooltipPeople > span {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.tooltipPeople > span small {
-  font-weight: 400;
-  color: var(--color-text-muted);
-}
-
-.tooltipSource {
-  grid-column: 1 / -1;
-  color: var(--color-text-faint);
 }
 
 .tooltipHint {
@@ -1117,37 +824,30 @@
   margin: 0 0 6px 22px;
 }
 
-/* The time an estimate is for: three tabs in one bar. */
+/* The time an estimate is for: the dashboard's outlook tabs (shared Tabs,
+   same underline and colour), so the public page reads like the modelling. */
 .timeTabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
   margin: 14px 0 0;
-  padding: 3px;
-  border-radius: 8px;
-  background: var(--color-grey-light);
 }
 
-.timeTabs button {
-  padding: 7px 4px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--color-text-dim);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
+.timeTabs [role="tab"] {
+  padding-inline: var(--space-1);
 }
 
-.timeTabs button:hover {
-  color: var(--color-text);
+.timeTabs [role="tab"][data-selected="true"] {
+  color: var(--color-nexus);
+  border-bottom-color: var(--color-nexus);
+  border-bottom-width: 3px;
 }
 
-.timeTabs button[aria-selected="true"] {
-  background: var(--surface-card);
-  color: var(--color-maroon);
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+/* The dashboard's precision row: a badge that opens what the levels mean. */
+.precisionRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--fs-body);
 }
 
 /* The one estimate, whatever the time: the figure, its precision, its when. */
@@ -1163,70 +863,6 @@
   margin: 2px 0 0;
   color: var(--color-text-muted);
   font-size: 12px;
-}
-
-/* What the map is shaded by: an even grid of choices. */
-.mapShows {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-}
-
-.mapShows button {
-  padding: 6px 8px;
-  border: 1px solid var(--color-grey-mid);
-  border-radius: 6px;
-  background: var(--surface-card);
-  color: var(--color-text-dim);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.mapShows button[aria-pressed="true"] {
-  border-color: var(--color-near-black);
-  background: var(--color-near-black);
-  color: var(--color-white);
-}
-
-/* A choice that belongs to the one above it: lighter, set apart. */
-.subChoice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  margin-top: 8px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: var(--color-grey-light);
-}
-
-.subChoiceLabel {
-  margin-right: 4px;
-  color: var(--color-text-muted);
-  font-size: 11px;
-}
-
-.subChoice button {
-  padding: 3px 9px;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--color-text-dim);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.subChoice button:hover {
-  color: var(--color-text);
-}
-
-.subChoice button[aria-pressed="true"] {
-  background: var(--surface-card);
-  color: var(--color-maroon);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 
 /* ---- Phones and portrait tablets (last, so it wins over the compact panel
@@ -1304,4 +940,55 @@
   .panel > * {
     max-width: 680px;
   }
+}
+
+/* ---- Public frame (frames 02a–02c): breadcrumb, use case, question ---- */
+
+.topbar nav ol {
+  margin: 0;
+}
+
+.toolLabel {
+  margin-left: auto;
+  color: var(--color-text-eyebrow);
+  font-family: var(--font-display);
+  font-size: var(--fs-eyebrow);
+  font-weight: 600;
+  letter-spacing: var(--ls-eyebrow);
+  text-transform: uppercase;
+}
+
+.topbar .countries {
+  margin-left: 0;
+}
+
+/* The use case: the dashboard's labelled pill dropdowns (02a). */
+.useCase {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.riskHead {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-grey-light);
+}
+
+.riskHead h2 {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-eyebrow);
+  font-family: var(--font-display);
+  font-size: var(--fs-eyebrow);
+  font-weight: 600;
+  letter-spacing: var(--ls-eyebrow);
+  text-transform: uppercase;
+}
+
+.question {
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-display);
+  font-size: var(--fs-subhead);
+  line-height: var(--lh-tight);
 }

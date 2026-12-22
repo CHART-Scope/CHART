@@ -67,7 +67,13 @@ def load_feed() -> tuple[ActionFeed, FeedSource]:
     return feed, "feed"
 
 
-def list_actions(country: str | None) -> ActionList:
+def list_actions(country: str | None, *, generic_only: bool = False) -> ActionList:
+    """Published actions for ``country`` in its wording, or every action.
+
+    ``generic_only`` keeps the actions that apply in every country, in their
+    generic wording: what the public action repository shows.
+    """
+
     feed, source = load_feed()
     return ActionList(
         country=country,
@@ -76,9 +82,25 @@ def list_actions(country: str | None) -> ActionList:
         items=[
             resolve(action, country)
             for action in feed.actions
-            if country is None or not action.countries or country in action.countries
+            if _applies(action, country, generic_only)
         ],
     )
+
+
+def find_action(action_id: str) -> ActionContent | None:
+    """One generic action, in its generic wording; None if not published."""
+
+    feed, _source = load_feed()
+    for action in feed.actions:
+        if action.id == action_id and not action.countries:
+            return resolve(action, None)
+    return None
+
+
+def _applies(action: FeedAction, country: str | None, generic_only: bool) -> bool:
+    if not action.countries:
+        return True
+    return not generic_only and (country is None or country in action.countries)
 
 
 def resolve(action: FeedAction, country: str | None) -> ActionContent:
