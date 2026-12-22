@@ -1574,6 +1574,30 @@ OPERATION_DOCUMENTATION: dict[
             )
         },
     ),
+    ("post", "/telemetry/installations"): OperationDocumentation(
+        summary="Report one CHART installation",
+        description=(
+            "Called once a day by installations whose operator set "
+            "CHART_TELEMETRY_URL. Accepts a random installation id, the CHART "
+            "version and the database revision, and nothing else. Public, because "
+            "a reporting installation has no account here; answers 404 unless this "
+            "server runs with CHART_TELEMETRY_COLLECT=true."
+        ),
+        success_responses={
+            "204": "The report replaced any earlier one from this installation."
+        },
+    ),
+    ("get", "/telemetry/summary"): OperationDocumentation(
+        summary="Count the CHART installations that report",
+        description=(
+            "Counts only: installations known, those heard from in the last 30 "
+            "days, and those by version. Public; answers 404 unless this server "
+            "runs with CHART_TELEMETRY_COLLECT=true."
+        ),
+        success_responses={
+            "200": "Totals of reporting installations, with no installation ids."
+        },
+    ),
 }
 
 

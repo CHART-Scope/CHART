@@ -85,6 +85,12 @@ make climate-backfill COUNTRY=IN YEARS=2
 The dashboard reads stored data only; the worker's six-hourly check keeps the
 newest months current. What the dashboard shows: [docs/dashboard.md](docs/dashboard.md).
 
+## Telemetry
+
+CHART sends no usage data to its developers unless the operator turns it on.
+What an opted-in installation reports, and how downloads are counted:
+[docs/telemetry.md](docs/telemetry.md).
+
 ## Digital public good and licence
 
 CHART is designed to be inspected, adapted, self-hosted, and improved by

@@ -43,6 +43,7 @@ from chart.recommendations.routes import router as recommendations_router
 from chart.saved_plans.routes import router as saved_plans_router
 from chart.setup.routes import router as setup_router
 from chart.shared.db.session import dispose_engines, get_session_factory
+from chart.telemetry.routes import router as telemetry_router
 from chart.vra.routes import router as vra_router
 from chart.workspaces.routes import router as workspaces_router
 
@@ -149,6 +150,7 @@ app.include_router(model_catalog_router)
 app.include_router(model_releases_router)
 app.include_router(bootstrap_router)
 app.include_router(audit_router)
+app.include_router(telemetry_router)
 
 
 @app.get("/live", tags=["system"], response_model=HealthResponse)

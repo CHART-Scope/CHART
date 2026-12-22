@@ -1,0 +1,65 @@
+name: Usage stats
+
+# GitHub forgets a repository's clone counts after 14 days. Once a week this
+# appends each finished day to clones.csv on the `usage-stats` branch
+# (docs/telemetry.md). Needs the secret USAGE_STATS_TOKEN: a fine-grained token
+# for this repository with "Administration: read", which the built-in token
+# cannot have. Without the secret the job does nothing. GitHub runs schedules
+# from the default branch (main) only.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: usage-stats
+  cancel-in-progress: false
+
+permissions:
+  contents: write # pushes the usage-stats branch
+
+jobs:
+  clones:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Append daily clone counts
+        env:
+          GH_TOKEN: ${{ secrets.USAGE_STATS_TOKEN }}
+          PUSH_TOKEN: ${{ github.token }}
+          REMOTE: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "USAGE_STATS_TOKEN is not set; nothing recorded."
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/traffic/clones" > "$RUNNER_TEMP/clones.json"
+
+          git init -q "$RUNNER_TEMP/stats"
+          cd "$RUNNER_TEMP/stats"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config credential.helper '!f() { echo username=x-access-token; echo "password=$PUSH_TOKEN"; }; f'
+          git remote add origin "$REMOTE"
+          if [ -n "$(git ls-remote origin refs/heads/usage-stats)" ]; then
+            git fetch -q --depth 1 origin usage-stats
+            git checkout -q -b usage-stats FETCH_HEAD
+          else
+            git checkout -q --orphan usage-stats
+            echo "date,clones,unique_cloners" > clones.csv
+          fi
+
+          # Today is unfinished, so it waits for the next run.
+          jq -r --arg today "$(date -u +%F)" \
+            '.clones[] | [.timestamp[0:10], .count, .uniques] | select(.[0] < $today) | @csv' \
+            "$RUNNER_TEMP/clones.json" | tr -d '"' | while IFS= read -r row; do
+            grep -q "^${row%%,*}," clones.csv || echo "$row" >> clones.csv
+          done
+
+          git add clones.csv
+          if git diff --cached --quiet; then
+            echo "No new days."
+            exit 0
+          fi
+          git commit -q -m "Clone counts to $(tail -n 1 clones.csv | cut -d, -f1)"
+          git push -q origin usage-stats

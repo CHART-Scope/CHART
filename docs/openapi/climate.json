@@ -5883,6 +5883,63 @@
         "description": "Returns one page of the caller's own recorded activity events in newest-first order for the Activity drawer's durable history feed. Records referencing a prediction_request are hydrated with a compact run summary (status, planning_date, admin_unit_name). Users can only read their own events; there is no cross-user access."
       }
     },
+    "/telemetry/installations": {
+      "post": {
+        "tags": [
+          "telemetry"
+        ],
+        "summary": "Report one CHART installation",
+        "operationId": "post_installation_telemetry_installations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallationReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The report replaced any earlier one from this installation."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Called once a day by installations whose operator set CHART_TELEMETRY_URL. Accepts a random installation id, the CHART version and the database revision, and nothing else. Public, because a reporting installation has no account here; answers 404 unless this server runs with CHART_TELEMETRY_COLLECT=true."
+      }
+    },
+    "/telemetry/summary": {
+      "get": {
+        "tags": [
+          "telemetry"
+        ],
+        "summary": "Count the CHART installations that report",
+        "operationId": "get_summary_telemetry_summary_get",
+        "responses": {
+          "200": {
+            "description": "Totals of reporting installations, with no installation ids.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetrySummary"
+                }
+              }
+            }
+          }
+        },
+        "description": "Counts only: installations known, those heard from in the last 30 days, and those by version. Public; answers 404 unless this server runs with CHART_TELEMETRY_COLLECT=true."
+      }
+    },
     "/live": {
       "get": {
         "tags": [
@@ -9860,6 +9917,36 @@
           "generated"
         ],
         "title": "Insight"
+      },
+      "InstallationReport": {
+        "properties": {
+          "installation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Installation Id"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^[0-9A-Za-z.+-]+$",
+            "title": "Version"
+          },
+          "schema_revision": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[0-9a-z_]+$",
+            "title": "Schema Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "installation_id",
+          "version",
+          "schema_revision"
+        ],
+        "title": "InstallationReport",
+        "description": "Everything an installation sends. Anything else is refused."
       },
       "InvitationCreate": {
         "properties": {
@@ -16079,6 +16166,32 @@
         ],
         "title": "TaxonomyTerm",
         "description": "A derived facet value and how many published resources carry it."
+      },
+      "TelemetrySummary": {
+        "properties": {
+          "known": {
+            "type": "integer",
+            "title": "Known"
+          },
+          "active_last_30_days": {
+            "type": "integer",
+            "title": "Active Last 30 Days"
+          },
+          "active_by_version": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Active By Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "known",
+          "active_last_30_days",
+          "active_by_version"
+        ],
+        "title": "TelemetrySummary"
       },
       "TrackListResponse": {
         "properties": {
