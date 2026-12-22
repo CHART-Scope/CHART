@@ -56,6 +56,9 @@ logger = logging.getLogger(__name__)
 #: Countries whose six-month forecast is kept current.
 FORECAST_COUNTRIES = ("IN", "KE")
 TELEMETRY_EVERY = timedelta(days=1)
+#: After a report that could not be sent. On a deploy the worker starts before
+#: the API that collects reports is up.
+TELEMETRY_RETRY = timedelta(hours=1)
 INTERRUPTED = "CLIMATE_PULL_INTERRUPTED"
 
 
@@ -96,7 +99,7 @@ class Worker:
         self._forecast: threading.Thread | None = None
         self._last_top_up: datetime | None = None
         self._last_forecast_check: datetime | None = None
-        self._last_telemetry: datetime | None = None
+        self._next_telemetry: datetime | None = None
 
     # -- start-up -----------------------------------------------------------
 
@@ -260,13 +263,13 @@ class Worker:
     def _report_telemetry(self) -> None:
         now = self.clock()
         if not report_url() or (
-            self._last_telemetry is not None
-            and now - self._last_telemetry < TELEMETRY_EVERY
+            self._next_telemetry is not None and now < self._next_telemetry
         ):
             return
-        self._last_telemetry = now
+        self._next_telemetry = now + TELEMETRY_RETRY
         with get_session_factory()() as session:
-            send_report(session)
+            if send_report(session):
+                self._next_telemetry = now + TELEMETRY_EVERY
 
     # -- health -------------------------------------------------------------
 
