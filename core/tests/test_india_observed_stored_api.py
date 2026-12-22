@@ -210,6 +210,25 @@ def test_capability_uses_the_shared_observed_view(client) -> None:
     assert "observed" in body["data_modes"]
 
 
+def test_a_state_without_its_own_fit_points_to_its_divisions(client) -> None:
+    # The release covers Bhopal only, as MP's under-five release covers the
+    # divisions and has no state fit: the state says where to look instead.
+    body = client.get(f"/heat-outlook/{STATE}/capabilities?outcome=lbw").json()
+    assert body["observed"]["source"] is None
+    assert body["observed"]["reason"] == (
+        "This model covers each division, not Madhya Pradesh as a whole. "
+        "Choose a division to see observed estimates."
+    )
+    assert "observed" not in body["data_modes"]
+    # Another outcome with no fit anywhere keeps the plain reason.
+    other = client.get(
+        f"/heat-outlook/{STATE}/capabilities?outcome=under_5_mortality"
+    ).json()
+    assert other["observed"]["reason"] == (
+        "No observed model is available for this place and outcome."
+    )
+
+
 def test_months_and_every_validated_window_come_from_stored_results(client) -> None:
     body = client.get(f"/heat-outlook/{BHOPAL}/observed?outcome=lbw").json()
 
