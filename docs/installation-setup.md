@@ -68,7 +68,8 @@ created**:
 - `KEYCLOAK_ADMIN_PASSWORD` is Keycloak's operator password from its very
   first start. Every deploy signs in to Keycloak with it, so it must keep
   matching: editing it in `.env.prod` without changing it in Keycloak makes
-  the next deploy fail.
+  the next deploy fail. It has no default on a server: the realm sync stops
+  when it is missing.
 
 To change either one later, change it in Keycloak, and for the operator
 account update `.env.prod` to match. From the server, with the current

@@ -8,6 +8,7 @@ const {
   buildWebClientSettings,
   normalizePublicOrigin,
   signInRealmSettings,
+  adminCredentials,
 } = require("./sync-realm.js");
 
 const realmSeed = {
@@ -208,4 +209,44 @@ test("syncClientSettings applies the seed's flow switches to an existing client"
 
   assert.equal(puts.length, 1);
   assert.equal(puts[0].directAccessGrantsEnabled, false);
+});
+
+test("a deployment must set Keycloak's operator credentials", () => {
+  const deployed = "http://chart-keycloak:8080/identity";
+  assert.throws(
+    () => adminCredentials({}, deployed),
+    /Set KEYCLOAK_ADMIN_USERNAME and KEYCLOAK_ADMIN_PASSWORD:/,
+  );
+  assert.throws(
+    () => adminCredentials({ KEYCLOAK_ADMIN_USERNAME: "operator" }, deployed),
+    /Set KEYCLOAK_ADMIN_PASSWORD:/,
+  );
+  // Keycloak on the same machine as a public CHART is still a deployment.
+  assert.throws(
+    () =>
+      adminCredentials(
+        { CHART_WEB_ORIGIN: "https://chart.example" },
+        "http://127.0.0.1:8080",
+      ),
+    /Set KEYCLOAK_ADMIN_USERNAME and KEYCLOAK_ADMIN_PASSWORD:/,
+  );
+  assert.deepEqual(
+    adminCredentials(
+      { KEYCLOAK_ADMIN_USERNAME: "operator", KEYCLOAK_ADMIN_PASSWORD: "a-strong-one" },
+      deployed,
+    ),
+    { username: "operator", password: "a-strong-one" },
+  );
+});
+
+test("local development keeps the default operator credentials", () => {
+  const local = { username: "admin", password: "admin" };
+  assert.deepEqual(adminCredentials({}, "http://127.0.0.1:8080"), local);
+  assert.deepEqual(
+    adminCredentials(
+      { CHART_WEB_ORIGIN: "http://localhost:3100" },
+      "http://[::1]:8080",
+    ),
+    local,
+  );
 });
