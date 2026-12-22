@@ -172,7 +172,9 @@ nothing. The emails use CHART's layout and wording: the `chart` email theme in
   Roles and groups set there are ignored.
 - If the only platform admin is locked out, re-enable them from an operator
   shell. This also restores their platform-admin flag in CHART's database.
-  They then sign in with a code as usual:
+  They then sign in with a code as usual. The shell needs
+  `KEYCLOAK_ADMIN_USERNAME` and `KEYCLOAK_ADMIN_PASSWORD`, which the deployed
+  containers already have:
 
   ```bash
   chart-admin-recover --username <name> --email <address> --confirm <name>

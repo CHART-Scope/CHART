@@ -155,7 +155,11 @@ Two categories of setting live in different places:
   `MODEL_CACHE_DIR`, `MODEL_CONTROL_TOKEN`, `DATABASE_URL`,
   `CHART_BOOTSTRAP_TOKEN`) are set by the Makefile so the Python API and the
   R inference container always agree. They stay out of `.env` to avoid drift
-  between the two processes.
+  between the two processes. The Makefile also passes the local Keycloak
+  operator account (`KEYCLOAK_ADMIN_USERNAME`, `KEYCLOAK_ADMIN_PASSWORD`,
+  both `admin` unless your shell sets them). The API has no default for
+  either: started any other way without them, it creates no accounts and
+  sends no invitation emails (`USER_IDENTITY_CONFIG_INVALID`).
 - **Application behavior flags** (`CHART_ENABLE_REVIEW_MODELS`, `EMAIL_*`)
   live in `core/.env`
   because they don't need to match anything outside the API process.

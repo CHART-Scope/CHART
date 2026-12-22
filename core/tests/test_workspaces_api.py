@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import threading
 from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,6 +24,7 @@ from chart.access import signin as signin_module
 from chart.access.signin import SignIn
 from chart.api.app import app
 from chart.auth import service as auth_service
+from chart.identity import service as identity_service
 from chart.identity.service import IdentityUser
 from chart.shared.db import session as db_session
 from chart.shared.db.base import Base
@@ -299,6 +301,61 @@ def test_an_invitation_is_accepted_at_first_sign_in_with_its_grants_and_departme
             )
             == 1
         )
+
+
+@pytest.fixture
+def keycloak(monkeypatch):
+    """A listening Keycloak stand-in that records each request body it gets."""
+
+    received: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", 0))
+            received.append(self.rfile.read(length).decode())
+            self.send_response(401)
+            self.end_headers()
+
+        def log_message(self, *_args) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("KEYCLOAK_ADMIN_URL", f"http://127.0.0.1:{server.server_port}")
+    yield received
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize(
+    ("username", "password"),
+    [(None, None), ("operator", None), (None, "a-password"), ("operator", "")],
+)
+def test_keycloak_is_never_tried_with_default_credentials(
+    india, keycloak, monkeypatch, username, password
+) -> None:
+    monkeypatch.setattr(people, "ensure_account", identity_service.ensure_account)
+    for name, value in (
+        ("KEYCLOAK_ADMIN_USERNAME", username),
+        ("KEYCLOAK_ADMIN_PASSWORD", password),
+    ):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    grants = [(india["roles"]["viewer"], "geo-in")]
+
+    refused = _invite("root", india["id"], "priya@example.org", grants)
+    assert refused.status_code == 201, refused.text
+    assert refused.json()["email_sent"] is False
+    assert keycloak == []
+
+    # The same request reaches Keycloak once both are configured.
+    monkeypatch.setenv("KEYCLOAK_ADMIN_USERNAME", "operator")
+    monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "a-password")
+    _invite("root", india["id"], "ravi@example.org", grants)
+    [login] = set(keycloak)  # the client retries the same login
+    assert "username=operator" in login and "password=a-password" in login
 
 
 def test_signing_in_uninvited_or_unverified_grants_nothing_and_creates_no_account(
