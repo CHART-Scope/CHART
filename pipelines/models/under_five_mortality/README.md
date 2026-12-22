@@ -30,6 +30,10 @@ Rscript pipelines/models/under_five_mortality/tests/test_compact_model.R \
 
 Upload the artifact to the release's `base_uri`
 (`s3://chart-predictive-models/india/mp/under-five-mortality/0.2.0-review/`).
+Then run the **App Deploy** workflow by hand on `dev` with *register_release*
+set to this manifest and *rescore_country* `IN`: after deploying it syncs the
+bucket, registers and activates the release, and re-scores the stored
+observed months.
 
 Not yet carried over from v2: the heat/cool split (CHART scores the total
 association against the reference) and per-district references.
