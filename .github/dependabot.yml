@@ -81,7 +81,9 @@ updates:
       prefix: "chore(deps)"
 
   - package-ecosystem: "terraform"
-    directory: "/infra/aws/terraform"
+    directories:
+      - "/infra/aws/terraform"
+      - "/infra/aws/weather-api"
     target-branch: dev
     schedule:
       interval: "weekly"

@@ -19,6 +19,9 @@ described in [docs/aws-sandbox.md](../../docs/aws-sandbox.md).
 - The AWS resources in [`terraform/`](terraform/README.md): buckets, the
   host role's permissions, the nightly backup. Apply that first.
 
+Expert Analytics' downscaling API runs separately, on ECS; its setup is in
+[`weather-api/`](weather-api/README.md).
+
 ## 1. The runtime file
 
 Everything the stack needs is one file on the host,
