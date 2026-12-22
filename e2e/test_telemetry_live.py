@@ -8,6 +8,7 @@ tick over HTTP. Evidence: ``outputs/e2e/core/telemetry.json``.
 
 from __future__ import annotations
 
+from datetime import timedelta
 import json
 import os
 from pathlib import Path
@@ -278,3 +279,41 @@ def test_a_deployment_reports_unless_its_operator_empties_the_address(tmp_path):
         "https://chartforclimateaction.org/chart-core/telemetry/installations"
     )
     assert worker_address("CHART_TELEMETRY_URL=\n") == ""
+
+
+def test_a_failed_report_is_retried_within_the_hour(
+    new_database, serve, tmp_path, monkeypatch
+):
+    """On a deploy the worker starts before the collector answers."""
+    central_url, central = new_database()
+    local_url, local = new_database()
+    base = serve(central_url, CHART_TELEMETRY_COLLECT="true")
+    monkeypatch.setenv("DATABASE_URL", local_url)
+    with local.begin() as connection:
+        connection.execute(sa.text("DELETE FROM setup_state"))
+        connection.execute(
+            sa.text(
+                "INSERT INTO setup_state (id, completed, phase,"
+                " collaborating_sector_ids, selected_hazards)"
+                " VALUES ('default', true, 'ready', '[]', '[]')"
+            )
+        )
+    worker = _worker(tmp_path)
+    start = worker.clock()
+
+    def tick_after(minutes: int) -> int:
+        worker.clock = lambda: start + timedelta(minutes=minutes)
+        worker.tick()
+        return len(_rows(central))
+
+    monkeypatch.setenv("CHART_TELEMETRY_URL", "http://127.0.0.1:1/not-up-yet")
+    assert tick_after(0) == 0
+    monkeypatch.setenv("CHART_TELEMETRY_URL", f"{base}/telemetry/installations")
+    assert tick_after(59) == 0
+    assert tick_after(61) == 1
+    (first,) = _rows(central)
+    # Once it has been received, the next one is a day later.
+    tick_after(61 + 23 * 60)
+    assert _rows(central) == [first]
+    tick_after(61 + 25 * 60)
+    assert _rows(central)[0]["last_seen_at"] > first["last_seen_at"]

@@ -33,7 +33,7 @@ exactly this:
 It never sends people, email addresses, places, the country, health or climate
 data, plans, page views, or the server's name. The receiving API refuses a
 report with any other field. Nothing is sent before first-run setup is
-complete. A report that fails is logged and tried again the next day; CHART
+complete. A report that fails is logged and tried again an hour later; CHART
 works the same without it.
 
 ### Turn it off
