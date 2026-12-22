@@ -131,7 +131,6 @@ const RULES = [
 export function SuggestAction() {
   const { draft, update, clear } = useDraft();
   const [index, setIndex] = useState(0);
-  const [tried, setTried] = useState<Set<StepId>>(new Set());
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [sent, setSent] = useState<{ title: string; scope: Draft["scope"] } | null>(
@@ -148,11 +147,13 @@ export function SuggestAction() {
   };
   const problems = missing(draft);
   const blocking = problems.filter((problem) => problem.step === step.id);
-  const errors = tried.has(step.id) ? fieldErrors(draft) : {};
+  // A required field shows its error once something is typed in it; until
+  // the step's required fields are filled, Next stays off and says why.
+  const errors = fieldErrors(draft);
   const next = () => {
-    if (blocking.length) return setTried((current) => new Set(current).add(step.id));
-    go(index + 1);
+    if (!blocking.length) go(index + 1);
   };
+  const waiting = step.id === "review" ? problems : blocking;
   const send = async () => {
     if (problems.length)
       return go(STEPS.findIndex((item) => item.id === problems[0].step));
@@ -163,7 +164,6 @@ export function SuggestAction() {
       setSent({ title: draft.title, scope: draft.scope });
       clear();
       setIndex(0);
-      setTried(new Set());
     } catch {
       setFailed(true);
     } finally {
@@ -235,13 +235,29 @@ export function SuggestAction() {
               <span />
             )}
             {step.id === "review" ? (
-              <Button onClick={send} disabled={sending}>
+              <Button
+                onClick={send}
+                disabled={sending || problems.length > 0}
+                aria-describedby={waiting.length ? "suggest-needs" : undefined}
+              >
                 {sending ? "Sending…" : "Send suggestion"}
               </Button>
             ) : (
-              <Button onClick={next}>Next: {STEPS[index + 1].name}</Button>
+              <Button
+                onClick={next}
+                disabled={blocking.length > 0}
+                aria-describedby={waiting.length ? "suggest-needs" : undefined}
+              >
+                Next: {STEPS[index + 1].name}
+              </Button>
             )}
           </div>
+          {waiting.length > 0 && (
+            <p id="suggest-needs" className={styles.needs}>
+              <span className={styles.required}>*</span> To continue:{" "}
+              {waiting.map((problem) => problem.message).join(" ")}
+            </p>
+          )}
         </section>
 
         <aside className={styles.aside} aria-label="Guidance">
@@ -263,14 +279,17 @@ export function SuggestAction() {
   );
 }
 
+/** Errors for the required fields someone has started but not finished. */
 function fieldErrors(draft: Draft) {
   const problems = missing(draft);
-  const has = (text: string) =>
-    problems.find((problem) => problem.message.includes(text));
+  const has = (text: string, value: string) =>
+    value.trim()
+      ? problems.find((problem) => problem.message.includes(text))
+      : undefined;
   return {
-    title: has("title")?.message,
-    summary: has("summary")?.message,
-    description: has("Describe")?.message,
+    title: has("title", draft.title)?.message,
+    summary: has("summary", draft.summary)?.message,
+    description: has("Describe", draft.description)?.message,
   };
 }
 
@@ -388,11 +407,6 @@ function Review({ draft, onEdit }: { draft: Draft; onEdit: (id: StepId) => void 
 }
 
 /** 05e · sent. */
-const SCOPE_TABLES = {
-  generic: "Generic actions",
-  IN: "India-only actions",
-  KE: "Kenya-only actions",
-};
 
 function Sent({
   title,
@@ -410,8 +424,8 @@ function Sent({
       </span>
       <h1 id="suggest-sent">Thank you, your suggestion has been sent</h1>
       <p>
-        “{title}” has been saved as a draft in {SCOPE_TABLES[scope]}. The CHART
-        collaborators will review it and publish it when it&rsquo;s ready.
+        “{title}” ({SCOPE_LABELS[scope].toLowerCase()}) is waiting for review. The CHART
+        collaborators will check it and publish it when it&rsquo;s ready.
       </p>
       <div className={styles.sentActions}>
         <Button variant="secondary" onClick={onAnother}>

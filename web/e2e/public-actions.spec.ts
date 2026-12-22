@@ -8,7 +8,8 @@ import { installFakeApi, json, type FakeApi } from "./support/fakeApi";
 // /actions/{id} are answered at the network boundary in the feed's shape;
 // a suggestion's body is checked as the API receives it. Failure modes: the
 // list or an action failing to load, an unknown action, required answers
-// missing, a refused send keeping the draft, and a draft lost on reload.
+// missing (Next and Send stay off), a refused send keeping the draft, and a
+// draft lost on reload.
 
 const flood = {
   ...actionItems[1],
@@ -237,13 +238,20 @@ test("a visitor suggests an action step by step", async ({ page }) => {
   await expect(page.locator("main").getByRole("heading", { level: 2 })).toHaveText(
     "The action",
   );
-  await next("What to do").click();
-  await expect(page.getByText("Add a title.")).toBeVisible();
-  await expect(page.getByText("Add a one-line summary.")).toBeVisible();
-  await expect(page.locator("main").getByRole("heading", { level: 2 })).toHaveText(
-    "The action",
+  // Next stays off until the required fields are filled, and says why in red.
+  await expect(next("What to do")).toBeDisabled();
+  const needs = page.locator("#suggest-needs");
+  await expect(needs).toHaveText("* To continue: Add a title. Add a one-line summary.");
+  await expect(needs).toHaveCSS("color", "rgb(163, 35, 63)");
+  await expect(page.getByText("*", { exact: true }).first()).toHaveCSS(
+    "color",
+    "rgb(163, 35, 63)",
   );
+  // A started but too-short title is marked on the field itself.
+  await page.getByLabel(/^Title/).fill("Pr");
+  await expect(page.getByLabel(/^Title/)).toHaveAttribute("aria-invalid", "true");
   await page.getByLabel(/^Title/).fill("Provide shaded waiting areas at clinics");
+  await expect(page.getByLabel(/^Title/)).not.toHaveAttribute("aria-invalid", "true");
   await expect(page.getByText("39/110")).toBeVisible();
   await page.getByLabel(/^One-line summary/).fill("Shade and water while women wait.");
   const heat = page.getByRole("group", { name: "Climate hazard" }).getByRole("button", {
@@ -268,8 +276,8 @@ test("a visitor suggests an action step by step", async ({ page }) => {
   // 05c · What to do: an India-only action offers only the India layer.
   await expect(page.getByRole("button", { name: /Add Kenya detail/ })).toHaveCount(0);
   await page.getByLabel(/^Description and key steps/).fill("Set up shade.");
-  await next("Who's responsible").click();
-  await expect(page.getByText(/Describe the key steps in at least 20/)).toBeVisible();
+  await expect(next("Who's responsible")).toBeDisabled();
+  await expect(needs).toContainText(/Describe the key steps in at least 20/);
   await page
     .getByLabel(/^Description and key steps/)
     .fill("Set up shade, seating and drinking water at every clinic.");
@@ -279,6 +287,7 @@ test("a visitor suggests an action step by step", async ({ page }) => {
     .getByRole("group", { name: "When should this happen?" })
     .getByRole("button", { name: "Before season" })
     .click();
+  await expect(needs).toHaveCount(0);
   await next("Who's responsible").click();
 
   // Steps 4–6.
@@ -329,7 +338,7 @@ test("a visitor suggests an action step by step", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Thank you, your suggestion has been sent",
   );
-  await expect(page.getByText(/saved as a draft in India-only actions/)).toBeVisible();
+  await expect(page.getByText(/\(india only\) is waiting for review/)).toBeVisible();
   expect(sent).toHaveLength(2);
   expect(sent[1]).toMatchObject({
     scope: "IN",
@@ -357,13 +366,21 @@ test("a visitor suggests an action step by step", async ({ page }) => {
   await expect(page.getByLabel(/^Title/)).toHaveValue("");
 });
 
-test("sending without the required answers goes to the first gap", async ({ page }) => {
+test("without the required answers, Send stays off and says what is missing", async ({
+  page,
+}) => {
   const { sent } = await suggestFlow(page);
   await page.getByRole("button", { name: /Review and submit/ }).click();
   await expect(page.getByRole("region", { name: "The action" })).toContainText(
     "Not filled in",
   );
-  await page.getByRole("button", { name: "Send suggestion" }).click();
+  const send = page.getByRole("button", { name: "Send suggestion" });
+  await expect(send).toBeDisabled();
+  await expect(page.locator("#suggest-needs")).toContainText(
+    "Add a title. Add a one-line summary. Describe the key steps",
+  );
+  // Edit leads to the gap.
+  await page.getByRole("button", { name: "Edit The action" }).click();
   await expect(page.locator("main").getByRole("heading", { level: 2 })).toHaveText(
     "The action",
   );

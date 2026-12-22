@@ -11,13 +11,6 @@ from typing import Literal
 
 Scope = Literal["generic", "IN", "KE"]
 
-#: Airtable table a suggestion lands in, by scope (publish.TABLES' names).
-SCOPE_TABLES: dict[str, str] = {
-    "generic": "Generic actions",
-    "IN": "India-only actions",
-    "KE": "Kenya-only actions",
-}
-
 Hazard = Literal[
     "Extreme heat",
     "Floods",

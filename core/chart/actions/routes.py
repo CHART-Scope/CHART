@@ -20,7 +20,6 @@ from .feed import (
     read_document,
 )
 from .schemas import ActionContent, ActionList
-from .vocabulary import SCOPE_TABLES
 from .submissions import Proposal, SubmissionError, notify_reviewer, submit_proposal
 
 router = APIRouter(tags=["actions"])
@@ -36,7 +35,7 @@ async def submit_action(
         raise HTTPException(
             status_code=503, detail="ACTION_SUBMISSION_UNAVAILABLE"
         ) from exc
-    background.add_task(notify_reviewer, record_id, SCOPE_TABLES[proposal.scope])
+    background.add_task(notify_reviewer, record_id)
     return {"status": "pending_review"}
 
 

@@ -4,7 +4,7 @@ Through the FastAPI app, a real action feed read from a file URL, and a
 stand-in Airtable on a local port: the repository lists only the generic
 actions in generic wording and opens one by id, refuses country-only ones,
 and a suggestion lands in its scope's table with the base's own columns,
-the free-text names and submitter in the reviewers' note, and refusals for
+every answer as plain text in the one "Suggested actions" table, and refusals for
 tags outside the base's options, missing required text, no token and a
 failing Airtable. The web's chip lists are checked against the API's.
 """
@@ -151,31 +151,36 @@ SUGGESTION = {
 }
 
 
-def test_a_suggestion_lands_in_its_scopes_table_for_review(client, airtable) -> None:
+def test_a_suggestion_lands_in_the_suggested_actions_table(client, airtable) -> None:
     response = client.post("/actions/submissions", json=SUGGESTION)
 
     assert response.status_code == 201
     assert response.json() == {"status": "pending_review"}
     [(path, body, auth)] = airtable.requests
-    assert path == "/v0/appTest/India-only%20actions"
+    # One review table for every scope: nothing lands in a published table.
+    assert path == "/v0/appTest/Suggested%20actions"
     assert auth == "Bearer submit-token"
     fields = body["fields"]
     assert fields["Status"] == "Pending review"
+    assert fields["Where it applies"] == "India only"
     assert fields["Title"] == SUGGESTION["title"]
     assert fields["Summary"] == SUGGESTION["summary"]
     assert fields["India - Description and key steps"] == SUGGESTION["description_in"]
-    assert fields["Climate hazard"] == ["Extreme heat"]
-    assert fields["Timing"] == ["Before season"]
+    assert fields["Climate hazard"] == "Extreme heat"
+    assert fields["Timing"] == "Before season"
     assert fields["Cost level"] == "Low"
-    # Free-text names and the submitter are for reviewers only.
-    assert fields["Note to reviewers"].splitlines() == [
-        "Submitted by: Asha Rao, PHFI",
-        "Email: a@x.org",
-        "Responsible department: Health",
-        "Responsible stakeholders: Facility in-charge",
-        "Note: Piloted in two districts.",
-    ]
-    assert "Responsible department" not in fields
+    assert fields["Responsible department"] == "Health"
+    assert fields["Submitted by"] == "Asha Rao"
+    assert fields["Organisation"] == "PHFI"
+    assert fields["Email"] == "a@x.org"
+    assert fields["Note to reviewers"] == "Piloted in two districts."
+    # Every value is plain text, so the table needs no option lists.
+    assert all(isinstance(value, str) for value in fields.values())
+    # Its columns are exactly the template's, so an import makes the table.
+    template = (
+        Path(__file__).resolve().parents[2] / "docs/airtable/suggested-actions.csv"
+    ).read_text()
+    assert set(fields) <= set(template.strip().split(","))
     # Empty answers are left out rather than sent blank.
     assert "Kenya - Description and key steps" not in fields
     assert "Rationale" not in fields
@@ -186,13 +191,21 @@ def test_a_generic_suggestion_with_only_the_required_text(client, airtable) -> N
 
     assert client.post("/actions/submissions", json=minimal).status_code == 201
     [(path, body, _auth)] = airtable.requests
-    assert path == "/v0/appTest/Generic%20actions"
-    assert set(body["fields"]) == {
-        "Title",
-        "Summary",
-        "Description and key steps",
-        "Status",
+    assert path == "/v0/appTest/Suggested%20actions"
+    assert body["fields"] == {
+        "Title": SUGGESTION["title"],
+        "Where it applies": "All countries",
+        "Status": "Pending review",
+        "Summary": SUGGESTION["summary"],
+        "Description and key steps": SUGGESTION["description"],
     }
+
+
+def test_the_review_table_can_be_renamed(client, airtable, monkeypatch) -> None:
+    monkeypatch.setenv("CHART_SUGGESTIONS_TABLE", "Inbox")
+    assert client.post("/actions/submissions", json=SUGGESTION).status_code == 201
+    [(path, _body, _auth)] = airtable.requests
+    assert path == "/v0/appTest/Inbox"
 
 
 @pytest.mark.parametrize(
