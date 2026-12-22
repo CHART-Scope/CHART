@@ -400,6 +400,8 @@ climate-api-run: bootstrap-token wait-for-lbw
 	  MODEL_CONTROL_TOKEN="$(LBW_MODEL_CONTROL_TOKEN)" \
 	  CHART_SHOW_LOCAL_MODEL_PATH=1 \
 	  CHART_BOOTSTRAP_TOKEN="$$token" \
+	  KEYCLOAK_ADMIN_USERNAME="$${KEYCLOAK_ADMIN_USERNAME:-admin}" \
+	  KEYCLOAK_ADMIN_PASSWORD="$${KEYCLOAK_ADMIN_PASSWORD:-admin}" \
 	  $(VENV_PYTHON) -m chart
 
 climate-openapi: climate-install

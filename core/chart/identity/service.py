@@ -220,8 +220,9 @@ def _config() -> IdentityConfig:
         "KEYCLOAK_ADMIN_URL",
         os.getenv("KEYCLOAK_SERVER_URL", "http://127.0.0.1:8080"),
     ).rstrip("/")
-    username = os.getenv("KEYCLOAK_ADMIN_USERNAME", "admin")
-    password = os.getenv("KEYCLOAK_ADMIN_PASSWORD", "admin")
+    # No default credentials: an unset value is refused below, never guessed.
+    username = os.getenv("KEYCLOAK_ADMIN_USERNAME", "")
+    password = os.getenv("KEYCLOAK_ADMIN_PASSWORD", "")
     if not base_url or not username or not password:
         raise IdentityError("USER_IDENTITY_CONFIG_INVALID", 500)
     return IdentityConfig(
