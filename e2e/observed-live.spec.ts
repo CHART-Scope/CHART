@@ -29,7 +29,7 @@ for (const [country, username, frame, place, observedRelease] of [
         observedRelease ||
         (outcome === "lbw"
           ? "lbw-mp-1.0.1-compact-review"
-          : "under5-mortality-mp-0.1.0-review");
+          : "under5-mortality-mp-0.2.0-review");
       await expect(panel).toHaveAttribute("data-release", new RegExp(release));
       // Both countries share the compact observed view and month strip.
       const estimate = panel.getByTestId("outlook-estimate");

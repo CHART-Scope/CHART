@@ -44,7 +44,11 @@ def test_parent_catalog_can_include_descendant_model_outcomes(monkeypatch) -> No
         "/model-catalog", params={"geography_id": "geo-in-madhya-pradesh"}
     )
     assert direct.status_code == 200
-    assert {item["outcome"] for item in direct.json()["items"]} == {"lbw"}
+    # v2 fits under-five for the state itself, so it is listed directly.
+    assert {item["outcome"] for item in direct.json()["items"]} == {
+        "lbw",
+        "under_5_mortality",
+    }
 
     tree = client.get(
         "/model-catalog",

@@ -130,8 +130,8 @@ def test_shipped_manifests_declare_their_blocks_and_gaps() -> None:
         "pipelines/models/lbw/model-release.kenya.review.json": (5, ["turkana"]),
         "pipelines/models/lbw/model-release.mp.compact.review.json": (11, []),
         "pipelines/models/under_five_mortality/model-release.mp.review.json": (
-            10,
-            ["madhya-pradesh"],
+            1,
+            [],
         ),
     }
     for relative, (block_count, gap_codes) in expected.items():

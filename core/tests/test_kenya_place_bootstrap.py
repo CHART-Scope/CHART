@@ -181,7 +181,8 @@ def test_mp_manifest_still_builds_state_and_division_hierarchy() -> None:
         assert all(unit.app_geography_id is not None for unit in divisions)
 
 
-def test_mp_under_five_manifest_has_division_models_but_no_state_model() -> None:
+def test_mp_under_five_v2_state_curve_covers_the_divisions() -> None:
+    """v2 fits one MP-wide curve; divisions inherit it on their own climate."""
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -204,14 +205,13 @@ def test_mp_under_five_manifest_has_division_models_but_no_state_model() -> None
             select(AdminUnit).where(AdminUnit.code == "madhya-pradesh")
         )
         assert state is not None
-        assert (
-            get_active_model_mapping(
-                session,
-                admin_unit_id=state.id,
-                outcome="under_5_mortality",
-            )
-            is None
+        own = get_active_model_mapping(
+            session, admin_unit_id=state.id, outcome="under_5_mortality"
         )
+        assert own is not None
+        assert own.release_id == "under5-mortality-mp-0.2.0-review"
+        assert own.model_area_name == "Madhya Pradesh"
+        assert own.inherited_from is None
 
         divisions = list(
             session.scalars(select(AdminUnit).where(AdminUnit.level == "division"))
@@ -225,6 +225,8 @@ def test_mp_under_five_manifest_has_division_models_but_no_state_model() -> None
             )
             assert mapping is not None
             assert mapping.outcome == "under_5_mortality"
+            assert mapping.model_area_name == "Madhya Pradesh"
+            assert mapping.inherited_from == "geo-in-madhya-pradesh"
             assert mapping.validated_pregnancy_windows == ()
 
 
@@ -416,7 +418,7 @@ def test_kenya_onboarding_warms_and_activates_kajiado(monkeypatch) -> None:
         "lbw-ke-climate-zone-0.2.1-review",
         "under5-mortality-ke-climate-zone-0.1.0-review",
         "lbw-mp-1.0.1-compact-review",
-        "under5-mortality-mp-0.1.0-review",
+        "under5-mortality-mp-0.2.0-review",
     ]
     with factory() as session:
         # The admin running setup is Kenya's Workspace admin over the country.

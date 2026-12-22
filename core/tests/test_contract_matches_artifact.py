@@ -128,4 +128,6 @@ def test_every_release_names_the_modeller_output_it_came_from(manifest: Path) ->
         "from. Add an 'artifact_source' block naming the source file and its "
         "sha256."
     )
-    assert spec.artifact_source.filename.endswith(".rds")
+    # The modeller hands over either the fitted R object or (v2 onward) its
+    # coefficients as JSON; both are traceable by name and checksum.
+    assert spec.artifact_source.filename.endswith((".rds", ".json"))
