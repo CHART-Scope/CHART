@@ -1,8 +1,9 @@
 #!/usr/bin/env Rscript
 
-# The packaged MP under-five v2 artifact: one Madhya Pradesh state block, which
-# scores 1 at its own reference and reproduces the modeller's validation case 1
-# (heat log OR 0.15186 for under-5 at ref 30.84 C, every lag day above it).
+# The packaged MP under-five v2 artifact: one Madhya Pradesh state block that
+# scores 1 at its own reference. Given the hand-over's validation_cases_u5.csv
+# as a second argument, it also reproduces the first case whose lag days all
+# sit above its reference (the modeller's values stay outside Git).
 args <- commandArgs(trailingOnly = TRUE)
 artifact <- if (length(args)) args[[1]] else file.path(
   "pipelines", "models", "under_five_mortality", "model",
@@ -27,10 +28,13 @@ stopifnot(
   identical(at_reference$geography_level, "state"),
   identical(at_reference$effect_measure, "odds_ratio")
 )
-case_1 <- score_compact_association(
-  store, "Madhya Pradesh",
-  c(42.0299301147461, 41.7210922241211, 42.1683578491211, 41.4950180053711),
-  ref = 30.84
-)
-stopifnot(abs(log(case_1$odds_ratio) - 0.151864952839253) < 1e-3)
+if (length(args) >= 2) {
+  cases <- read.csv(args[[2]])
+  lags <- paste0("tmax_lag", 0:3)
+  above <- cases[apply(cases[, lags] > cases$ref_tmax, 1, all), ][1, ]
+  scored <- score_compact_association(
+    store, "Madhya Pradesh", unlist(above[, lags]), ref = above$ref_tmax
+  )
+  stopifnot(abs(log(scored$odds_ratio) - above$expected_log_or_heat_under5) < 1e-3)
+}
 message("Compact MP under-five v2 artifact validates and scores.")

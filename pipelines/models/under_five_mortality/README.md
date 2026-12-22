@@ -23,7 +23,9 @@ script refuses to write it unless the basis reproduces the hand-over's
 Rscript pipelines/models/under_five_mortality/inference/package_mp_model_v2.R \
   /path/to/model_files \
   pipelines/models/under_five_mortality/model/IN_MP_under5_mortality_tmax_v0.2.0-review.rds
-Rscript pipelines/models/under_five_mortality/tests/test_compact_model.R
+Rscript pipelines/models/under_five_mortality/tests/test_compact_model.R \
+  pipelines/models/under_five_mortality/model/IN_MP_under5_mortality_tmax_v0.2.0-review.rds \
+  /path/to/model_files/validation_cases_u5.csv
 ```
 
 Upload the artifact to the release's `base_uri`
