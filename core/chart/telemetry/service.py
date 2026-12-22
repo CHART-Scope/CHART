@@ -1,9 +1,10 @@
-"""Counting CHART installations, for those that opt in.
+"""Counting CHART installations.
 
 An installation with ``CHART_TELEMETRY_URL`` set sends one small report a day
-(``send_report``, called by the worker). The CHART server that counts them
-runs with ``CHART_TELEMETRY_COLLECT=true`` and keeps one row per installation.
-Both are off by default. What is sent and kept: docs/telemetry.md.
+(``send_report``, called by the worker). The deployment's compose file sets it
+unless the operator empties it; unset, as in local development, sends nothing.
+The CHART server that counts them runs with ``CHART_TELEMETRY_COLLECT=true``
+and keeps one row per installation. What is sent and kept: docs/telemetry.md.
 """
 
 from __future__ import annotations

@@ -1,1 +1,1 @@
-"""Optional installation telemetry (docs/telemetry.md)."""
+"""Installation telemetry (docs/telemetry.md)."""

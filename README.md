@@ -87,8 +87,10 @@ newest months current. What the dashboard shows: [docs/dashboard.md](docs/dashbo
 
 ## Telemetry
 
-CHART sends no usage data to its developers unless the operator turns it on.
-What an opted-in installation reports, and how downloads are counted:
+A deployed CHART reports once a day that it is running: a random id, its
+version and its database revision. It never sends people, places or health
+data. To turn it off, put `CHART_TELEMETRY_URL=` (empty) in `.env.prod`. A
+local `make run` reports nothing. Details:
 [docs/telemetry.md](docs/telemetry.md).
 
 ## Digital public good and licence

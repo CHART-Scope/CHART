@@ -1,4 +1,4 @@
-"""Where opted-in installations report, on the one server that counts them.
+"""Where installations report, on the one server that counts them.
 
 Public by design: a reporting installation has no account here, and the
 summary holds counts only. Both answer 404 unless this server collects.

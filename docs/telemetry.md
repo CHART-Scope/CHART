@@ -1,17 +1,18 @@
 # Telemetry
 
 What CHART's developers can learn about how the software is used, and what
-they cannot. Everything here is **off until someone turns it on**.
+they cannot. A deployed installation **reports by default**; its operator can
+[turn that off](#turn-it-off) with one line.
 
 | Question | Source | State |
 | --- | --- | --- |
-| How many installations are running? | A daily report from each installation whose operator turned it on | Off by default |
+| How many installations are running? | A daily report from each deployed installation | On by default, can be turned off |
 | How many times was the code downloaded? | GitHub's clone counts, saved weekly by a workflow | Off until a token is added |
 | How many times were the container images pulled? | "Total downloads" on each [package page](https://github.com/orgs/CHART-Scope/packages?repo_name=CHART) | Counted by GitHub |
 
 ## Installation report
 
-Once a day, and when its worker restarts, an opted-in installation sends
+Once a day, and when its worker restarts, a deployed installation sends
 exactly this:
 
 ```json
@@ -35,20 +36,25 @@ report with any other field. Nothing is sent before first-run setup is
 complete. A report that fails is logged and tried again the next day; CHART
 works the same without it.
 
-### Turn it on
+### Turn it off
 
-Set the address in the worker's environment (`.env.prod` on a deployed host)
-and restart the worker:
+Add this line to `.env.prod`, with nothing after the `=`, and deploy again (or
+recreate the `chart-worker` container):
 
 ```bash
-CHART_TELEMETRY_URL=https://chartforclimateaction.org/chart-core/telemetry/installations
+CHART_TELEMETRY_URL=
 ```
 
-Remove the line to stop. The worker logs each report it sends.
+Do it before the first deploy and nothing is ever sent. The default is set in
+`infra/aws/docker-compose.yml`, so `make run` and other ways of running CHART
+report nothing unless `CHART_TELEMETRY_URL` is set. An existing deployment
+starts reporting when it takes the version that added this. The worker logs
+every report it sends.
 
 ### Where it goes and how long it is kept
 
-Reports go to the address the operator sets. Only a CHART server running with
+Reports go to `chartforclimateaction.org`, run by Scope Impact, unless the
+operator sets `CHART_TELEMETRY_URL` to another address. Only a CHART server running with
 `CHART_TELEMETRY_COLLECT=true` accepts them; every other installation answers
 404.
 

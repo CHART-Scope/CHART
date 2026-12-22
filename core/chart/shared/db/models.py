@@ -1912,7 +1912,7 @@ class InvitationDepartment(Base):
 
 
 class TelemetryInstallation(Base):
-    """The latest report of one installation that opted in to telemetry.
+    """The latest report of one installation that reports telemetry.
 
     Filled only on the server that counts installations (docs/telemetry.md).
     """

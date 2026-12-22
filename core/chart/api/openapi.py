@@ -1577,8 +1577,8 @@ OPERATION_DOCUMENTATION: dict[
     ("post", "/telemetry/installations"): OperationDocumentation(
         summary="Report one CHART installation",
         description=(
-            "Called once a day by installations whose operator set "
-            "CHART_TELEMETRY_URL. Accepts a random installation id, the CHART "
+            "Called once a day by deployed installations, unless the operator "
+            "emptied CHART_TELEMETRY_URL. Accepts a random installation id, the CHART "
             "version and the database revision, and nothing else. Public, because "
             "a reporting installation has no account here; answers 404 unless this "
             "server runs with CHART_TELEMETRY_COLLECT=true."

@@ -8,7 +8,7 @@ Every few seconds it
 - every six hours queues a pull for any newly published ERA5 month a
   configured place lacks,
 - once a day rebuilds the seasonal forecast when C3S has a newer issue,
-- once a day reports this installation, only if its operator turned that on
+- once a day reports this installation, unless its operator turned that off
   (docs/telemetry.md).
 
 It is the only runner, so on start-up any pull still marked ``running`` was

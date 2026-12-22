@@ -115,7 +115,7 @@ def _installation_id(engine: sa.Engine) -> str | None:
         return connection.scalar(sa.text("SELECT installation_id FROM setup_state"))
 
 
-def test_an_opted_in_installation_is_counted_once(
+def test_a_reporting_installation_is_counted_once(
     new_database, serve, tmp_path, monkeypatch
 ):
     central_url, central = new_database()
@@ -132,10 +132,12 @@ def test_an_opted_in_installation_is_counted_once(
             )
         )
 
-    # Off by default: a complete installation sends nothing and makes no id.
+    # Unset or emptied by the operator: sends nothing and makes no id.
     monkeypatch.delenv("CHART_TELEMETRY_URL", raising=False)
     with local.begin() as connection:
         connection.execute(sa.text("UPDATE setup_state SET completed = true"))
+    _worker(tmp_path).tick()
+    monkeypatch.setenv("CHART_TELEMETRY_URL", "")
     _worker(tmp_path).tick()
     assert _rows(central) == [] and _installation_id(local) is None
 
@@ -244,3 +246,35 @@ def test_a_server_that_does_not_collect_refuses_and_the_worker_carries_on(
         assert (tmp_path / "heartbeat").exists()
         (tmp_path / "heartbeat").unlink()
     assert _rows(engine) == []
+
+
+def test_a_deployment_reports_unless_its_operator_empties_the_address(tmp_path):
+    required = (
+        "PUBLIC_ORIGIN=http://example.test\nPOSTGRES_PASSWORD=x\n"
+        "KEYCLOAK_ADMIN_PASSWORD=x\nCHART_BOOTSTRAP_TOKEN=x\n"
+        "MODEL_CONTROL_TOKEN=x\nSMTP_HOST=x\nSMTP_FROM=x@example.test\n"
+    )
+    env = {k: v for k, v in os.environ.items() if not k.startswith("CHART_")}
+
+    def worker_address(extra: str) -> str:
+        env_file = tmp_path / ".env.prod"
+        env_file.write_text(required + extra)
+        config = subprocess.run(
+            ["docker", "compose", "--env-file", str(env_file)]
+            + ["-f", str(ROOT / "infra/aws/docker-compose.yml")]
+            + ["config", "--format", "json"],
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        services = json.loads(config)["services"]
+        assert services["chart-core"]["environment"]["CHART_TELEMETRY_COLLECT"] == (
+            "false"
+        )
+        return services["chart-worker"]["environment"]["CHART_TELEMETRY_URL"]
+
+    assert worker_address("") == (
+        "https://chartforclimateaction.org/chart-core/telemetry/installations"
+    )
+    assert worker_address("CHART_TELEMETRY_URL=\n") == ""
