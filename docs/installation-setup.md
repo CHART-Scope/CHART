@@ -245,6 +245,18 @@ port 8000 is free.
 `INFERENCE_LBW_BASE_URL` is unset or `MODEL_CONTROL_TOKEN` is empty. Check
 `core/.env`.
 
+## Previewing setup
+
+`/onboarding?preview=1` opens the same setup wizard on an installation that
+is already set up, for someone reviewing the flow. It needs no sign-in and
+saves nothing: it reads the public setup choices (`GET /setup/options`) and
+the action count as real setup does, but "Launch CHART" ends on a "nothing
+was saved" screen instead of calling `POST /setup/complete`, and the
+installation is never reset. A banner says so on every step. The wizard's
+browser draft (`chart:onboarding` in local storage) is cleared when the
+preview opens and when it ends. Without `?preview=1`, `/onboarding` is
+unchanged: a signed-in platform admin, and only while setup is still due.
+
 ## Reset
 
 **Settings → Workspace** has a **Reset installation** button, folded away under

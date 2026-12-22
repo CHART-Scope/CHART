@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/Button";
 import { Chip } from "@/components/Chip";
@@ -43,6 +43,8 @@ type Props = {
   initialState?: Partial<OnboardingState>;
   onLaunch?: (state: OnboardingState) => void | Promise<void>;
   geographyCatalog?: SetupCountryOption[];
+  /** A line above the wizard, inside its frame (the preview banner). */
+  notice?: ReactNode;
 };
 
 export function OnboardingWizard({
@@ -52,6 +54,7 @@ export function OnboardingWizard({
   initialState,
   onLaunch,
   geographyCatalog = [],
+  notice,
 }: Props) {
   const state = useOnboardingStore();
   const {
@@ -142,6 +145,7 @@ export function OnboardingWizard({
   return (
     <>
       <div className={styles.frame}>
+        {notice}
         <div className={styles.body}>
           <aside className={styles.sidebar}>
             <div className={styles.logo}>CHART</div>
