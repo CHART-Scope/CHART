@@ -1,7 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { json } from "./support/fakeApi";
-import { fixtures, installKenya, observedFixtures } from "./support/kenya";
+import {
+  fixtures,
+  installKenya,
+  observedFixtures,
+  type KenyaOptions,
+} from "./support/kenya";
 
 // The public Explore view: no sign-in, every request anonymous, the map
 // shaded from published estimates, and a place's estimate, seasonal cycle
@@ -9,14 +14,14 @@ import { fixtures, installKenya, observedFixtures } from "./support/kenya";
 // service's Kenya output (support/kenya.ts). The basemap host is blocked so
 // the map must still draw its areas on the plain fallback style.
 
-async function openExplore(page: Page, query: string) {
+async function openExplore(page: Page, query: string, options: KenyaOptions = {}) {
   const authorized: string[] = [];
   page.on("request", (request) => {
     if (request.url().includes("/api/chart/") && request.headers()["authorization"])
       authorized.push(request.url());
   });
   await page.route("https://tiles.openfreemap.org/**", (route) => route.abort());
-  const api = await installKenya(page);
+  const api = await installKenya(page, true, ["/kenya"], options);
   await page.goto(`/explore?${query}`);
   return { api, authorized };
 }
@@ -106,6 +111,42 @@ test("a visitor explores Kenya's observed months without signing in", async ({
     path: "../outputs/e2e/web/explore-observed.png",
     fullPage: true,
   });
+});
+
+test("observed months say where their temperatures come from and when they were refreshed", async ({
+  page,
+}) => {
+  await openExplore(page, "frame=geo-ke&outcome=lbw");
+
+  const source = page.getByTestId("explore-data-source");
+  await expect(source).toHaveText(
+    "Temperatures: Copernicus ERA5 reanalysis, refreshed 12 Sep 2026.",
+  );
+  await expect(
+    source.getByRole("link", { name: "Copernicus ERA5 reanalysis" }),
+  ).toHaveAttribute(
+    "href",
+    "https://cds.climate.copernicus.eu/datasets/reanalysis-era5-single-levels",
+  );
+  await expect(source).toHaveCSS("font-size", "12px");
+  await page.screenshot({
+    path: "../outputs/e2e/web/explore-data-source.png",
+    fullPage: true,
+  });
+  // It describes the observed input only.
+  await page.getByRole("tab", { name: "Projected" }).click();
+  await expect(page.getByRole("group", { name: "Period", exact: true })).toBeVisible();
+  await expect(source).toHaveCount(0);
+});
+
+test("observed months without a recorded refresh date show no date", async ({
+  page,
+}) => {
+  await openExplore(page, "frame=geo-ke&outcome=lbw", { refreshedOn: null });
+
+  await expect(page.getByTestId("explore-estimate")).toContainText("Aug 2026");
+  await expect(page.getByRole("group", { name: "Months in 2026" })).toBeVisible();
+  await expect(page.getByTestId("explore-data-source")).toHaveCount(0);
 });
 
 test("selecting a county shows its seasonal cycle and projected change", async ({

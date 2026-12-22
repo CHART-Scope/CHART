@@ -329,6 +329,7 @@ def test_months_without_nine_complete_months_are_not_offered(client, factory) ->
 
     # February is partial, so no birth month whose window includes it scores.
     assert body["available_months"] == []
+    assert body["refreshed_on"] is None
     assert body["month"] is None and body["estimate"] is None
     missing = client.get(f"/heat-outlook/{KAJIADO}/observed?outcome=lbw&month=2026-07")
     assert missing.status_code == 422
@@ -358,6 +359,35 @@ def test_newest_run_wins_and_projections_are_ignored(client, factory) -> None:
     assert body["estimate"]["value_percent"] == pytest.approx(
         100 * float(case["expected_af_heat_P"]), abs=0.01
     )
+
+
+def test_the_refresh_date_is_the_run_behind_the_shown_month(client, factory) -> None:
+    lags = [30.0] * 9
+    path = f"/heat-outlook/{KAJIADO}/observed?outcome=lbw&month=2026-07"
+    _seed_months(factory, date(2026, 7, 1), lags)
+    assert client.get(path).json()["refreshed_on"] == "2026-09-01"
+
+    # A later pull of the month moves it; a projection, another county's pull
+    # and a pull that holds only part of the month do not.
+    _seed_months(
+        factory,
+        date(2026, 7, 1),
+        lags,
+        generated=datetime(2026, 10, 1, 23, 30, tzinfo=timezone.utc),
+    )
+    later = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    _seed_months(
+        factory, date(2026, 7, 1), lags, label=DataLabel.projection, generated=later
+    )
+    _seed_months(factory, date(2026, 7, 1), lags, county=GARISSA, generated=later)
+    _seed_months(
+        factory,
+        date(2026, 7, 1),
+        lags,
+        partial_month=date(2026, 7, 1),
+        generated=later,
+    )
+    assert client.get(path).json()["refreshed_on"] == "2026-10-01"
 
 
 def test_scores_are_reused_until_a_new_era5_run_arrives(
@@ -537,6 +567,8 @@ def test_u5_month_is_the_mean_of_its_days(client, factory) -> None:
     ).json()
 
     assert body["available_months"] == ["2026-06"]
+    # Under-five reads daily rows, so its date comes from the daily run.
+    assert body["refreshed_on"] == "2026-09-01"
     models = dlnm.u5_models(SHIPPED)
     shares = []
     for n in range(30):

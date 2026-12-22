@@ -27,6 +27,7 @@ from chart.risk.schemas import MapResponse, MonthlyPrediction
 from chart.risk.service import load_map_view
 from chart.shared.db.models import AdminUnit, AppGeography, ModelRelease
 
+from .observed import era5_refreshed_on
 from .schemas import (
     ObservedEstimate,
     ObservedInput,
@@ -162,6 +163,7 @@ def load_stored_observed(
         selector=selection.code,
         selector_note=None,
         month=chosen,
+        refreshed_on=era5_refreshed_on(session, [unit.id], outcome, chosen),
         available_months=available,
         estimate=_estimate(outcome, stored[chosen]) if chosen else None,
         inputs=_inputs(outcome, stored[chosen]) if chosen else [],

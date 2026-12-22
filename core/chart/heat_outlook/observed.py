@@ -34,7 +34,7 @@ import time
 from calendar import monthrange
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 
@@ -180,6 +180,9 @@ def load_observed(
         selector=selector,
         selector_note=_selector_note(outcome, selector, selectors),
         month=chosen,
+        refreshed_on=era5_refreshed_on(
+            session, [unit.id for unit in units], outcome, chosen
+        ),
         available_months=available,
         estimate=estimate,
         inputs=inputs,
@@ -733,6 +736,47 @@ def _daily_tmax(session: Session, unit_ids: list[int]) -> dict[int, dict[date, f
         )
     ).all()
     return _latest(rows, "period_date")
+
+
+def era5_refreshed_on(
+    session: Session, unit_ids: list[int], outcome: str, month: str | None
+) -> date | None:
+    """The day the ERA5 behind an observed month was last refreshed.
+
+    Reads the rows the outcome's model reads (monthly for low birth weight,
+    daily for under-five) with the same rules: observed runs only, and no
+    partial month.
+    """
+    if month is None:
+        return None
+    first = date.fromisoformat(f"{month}-01")
+    query = select(func.max(ClimateRun.generated_at)).where(
+        ClimateRun.data_label.in_(OBSERVED_LABELS)
+    )
+    if outcome == LBW_OUTCOME:
+        query = query.join(
+            DistrictClimate, DistrictClimate.climate_run_id == ClimateRun.id
+        ).where(
+            DistrictClimate.admin_unit_id.in_(unit_ids),
+            DistrictClimate.variable == MONTHLY_VARIABLE,
+            DistrictClimate.period_month == first,
+            DistrictClimate.observed_days == DistrictClimate.expected_days,
+        )
+    else:
+        last = first.replace(day=monthrange(first.year, first.month)[1])
+        query = query.join(
+            DistrictClimateDay, DistrictClimateDay.climate_run_id == ClimateRun.id
+        ).where(
+            DistrictClimateDay.admin_unit_id.in_(unit_ids),
+            DistrictClimateDay.variable == DAILY_VARIABLE,
+            DistrictClimateDay.period_date.between(first, last),
+        )
+    refreshed = session.scalar(query)
+    if refreshed is None:
+        return None
+    if refreshed.tzinfo is not None:
+        refreshed = refreshed.astimezone(timezone.utc)
+    return refreshed.date()
 
 
 def _latest(rows: Iterable, period: str) -> dict[int, dict[date, float]]:

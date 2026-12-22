@@ -30,8 +30,9 @@ nothing repeats:
    precision badge.
 5. **That tab's controls only**: the dashboard's month picker (year dropdown
    over the month grid) for Observed (with the
-   official heat season and its source); the six months and their line for
-   Forecasted; period length, period and emissions for Projected.
+   official heat season and its source, and where the temperatures come from:
+   Copernicus ERA5 reanalysis and the day it was last refreshed); the six
+   months and their line for Forecasted; period length, period and emissions for Projected.
 6. **Seasonal cycle**, always, as context: the year against the average year
    (Observed), the average year (Forecasted), the period against 1981–2010
    (Projected); then **How it changes** across periods (Projected only).

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel
@@ -169,6 +170,9 @@ class ObservedResponse(BaseModel):
     selector: str
     selector_note: str | None
     month: str | None
+    #: The day (UTC) the ERA5 temperatures held for ``month`` were last
+    #: refreshed; None without a month or when the run recorded no date.
+    refreshed_on: date | None = None
     available_months: list[str]
     estimate: ObservedEstimate | None
     inputs: list[ObservedInput]

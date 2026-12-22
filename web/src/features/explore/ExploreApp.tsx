@@ -40,6 +40,7 @@ import {
   OUTCOMES,
   bandsFor,
   children,
+  dayLabel,
   formatPercent,
   lineage,
   monthLabel,
@@ -843,6 +844,15 @@ export function ExploreApp() {
                     season.source_name
                   )}
                   )
+                </p>
+              )}
+              {!focusStale && observed?.refreshed_on && (
+                <p className={styles.seasonNote} data-testid="explore-data-source">
+                  Temperatures:{" "}
+                  <a href={TIME_SOURCES.observed.href} target="_blank" rel="noreferrer">
+                    {TIME_SOURCES.observed.name}
+                  </a>
+                  , refreshed {dayLabel(observed.refreshed_on)}.
                 </p>
               )}
             </section>

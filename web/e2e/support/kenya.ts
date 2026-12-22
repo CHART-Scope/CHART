@@ -145,6 +145,8 @@ export type KenyaOptions = {
   who?: Who;
   /** HTTP status the observed endpoints answer with instead of a body. */
   observedStatus?: number;
+  /** The day the observed ERA5 was last refreshed; null when not recorded. */
+  refreshedOn?: string | null;
   /** Saved settings to start from, per outcome; the defaults otherwise. */
   settings?: Partial<Record<(typeof OUTCOMES)[number], Partial<Values>>>;
 };
@@ -271,6 +273,8 @@ export async function installKenya(
     if (!enabled) return json(route, { error: "OUTLOOK_SELECTION_INVALID" }, 422);
     return json(route, {
       ...body,
+      refreshed_on:
+        options.refreshedOn === undefined ? "2026-09-12" : options.refreshedOn,
       selectors: body.selectors.filter((o) => settings.selectors.includes(o.code)),
       data_modes: views(settings),
     });

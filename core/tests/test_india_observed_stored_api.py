@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -32,12 +32,16 @@ from chart.shared.db.models import (
     ActiveModelAssignment,
     AdminUnit,
     AppGeography,
+    ClimateRun,
     CountryGeoConfig,
     DataLabel,
+    DataSource,
+    DistrictClimate,
     Geography,
     ModelAreaMapping,
     ModelRelease,
     PredictionResult,
+    Provenance,
 )
 
 STATE = "geo-in-madhya-pradesh"
@@ -238,6 +242,44 @@ def test_months_and_every_validated_window_come_from_stored_results(client) -> N
     # A negative share is never shown as heat preventing cases.
     assert first["estimate"]["value_percent"] is None
     assert first["estimate"]["message"]
+
+
+def test_stored_months_carry_their_era5_refresh_date(client, factory) -> None:
+    path = f"/heat-outlook/{BHOPAL}/observed?outcome=lbw"
+    # No climate row is held for the month, so there is no date to give.
+    assert client.get(path).json()["refreshed_on"] is None
+    with factory() as session:
+        source = DataSource(name="ERA5", kind="reanalysis")
+        provenance = Provenance(source_uri="cds://era5", input_hash="p")
+        session.add_all([source, provenance])
+        session.flush()
+        run = ClimateRun(
+            data_source_id=source.id,
+            provenance_id=provenance.id,
+            tier="observed",
+            input_hash="run",
+            data_label=DataLabel.reanalysis,
+            generated_at=datetime(2026, 10, 6, tzinfo=timezone.utc),
+        )
+        session.add(run)
+        session.flush()
+        session.add(
+            DistrictClimate(
+                admin_unit_id=session.query(AdminUnit).one().id,
+                climate_run_id=run.id,
+                period_month=date(2026, 9, 1),
+                variable="tmax_monthly_mean_c",
+                value=31.0,
+                observed_days=30,
+                expected_days=30,
+            )
+        )
+        session.commit()
+    body = client.get(path).json()
+    assert body["month"] == "2026-09"
+    assert body["refreshed_on"] == "2026-10-06"
+    august = client.get(f"{path}&month=2026-08").json()
+    assert august["refreshed_on"] is None
 
 
 def test_map_shades_the_division_with_the_chosen_window(client) -> None:

@@ -307,7 +307,8 @@ the minimum-risk temperature it is 1.
 `GET /heat-outlook/{geography}/observed?outcome=&month=YYYY-MM&selector=`
 scores one month for a county (`geo-ke-<county>`) or for Kenya (`geo-ke`, the
 mean over its counties); `.../observed/map` returns every county for the same
-month.
+month. `refreshed_on` is the day (UTC) the ERA5 temperatures held for that month
+were last refreshed, or null when no complete month or no date is stored.
 
 **Models.** The coefficients, covariance and cross-basis lookups of the
 2026-10-06 hand-over ship with `chart-core`, in
