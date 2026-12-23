@@ -699,3 +699,24 @@ test("after the first map, Explore asks only for values and keeps the outlines",
     1,
   );
 });
+
+test("a place modelled only for the areas inside it says so", async ({ page }) => {
+  // As MP's under-five release, fitted for each division and not the state:
+  // the frame has no observed estimate of its own, its counties do.
+  await page.route("https://tiles.openfreemap.org/**", (route) => route.abort());
+  await installKenya(page);
+  await page.route(/\/api\/chart\/heat-outlook\/geo-ke\/observed\?/, (route) =>
+    json(route, { error: "OBSERVED_NOT_AVAILABLE" }, 404),
+  );
+  await page.goto("/explore?frame=geo-ke&outcome=lbw");
+  await expect(page.getByTestId("explore-estimate")).toContainText(
+    "Estimated for each county, not Kenya as a whole. Choose one on the map.",
+  );
+  // A county answers for itself.
+  const search = page.getByRole("combobox", { name: "Search places" });
+  await search.fill("Kaji");
+  await search.press("Enter");
+  await expect(page.getByTestId("explore-estimate")).not.toContainText(
+    "Estimated for each",
+  );
+});

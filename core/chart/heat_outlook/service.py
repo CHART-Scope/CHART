@@ -21,7 +21,10 @@ from sqlalchemy.orm import Session
 from chart.heat_seasons.service import season_months
 from chart.climate.heat_seasons import heat_season
 from chart.model_registry.runtime import model_cache_dir
-from chart.model_registry.service import get_active_model_mapping
+from chart.model_registry.service import (
+    get_active_model_mapping,
+    get_active_model_mappings,
+)
 from chart.risk.precision import precision_for_ci
 from chart.risk.schemas import MapResponse
 from chart.risk.service import load_map_view
@@ -340,6 +343,8 @@ def load_capabilities(
                 model_area_name=model.model_area_name,
             )
             observed_enabled = monthly_observed_enabled
+        elif geography is not None:
+            observed.reason = _children_only_reason(session, geography, outcome)
     if (
         found is None
         and observed.source is None
@@ -362,6 +367,34 @@ def load_capabilities(
             found[0].get("release", outlook_release()) if found else None
         ),
         observed=observed,
+    )
+
+
+def _children_only_reason(
+    session: Session, geography: AppGeography, outcome: str
+) -> str:
+    """Say so when the model was fitted for the places inside, not this one.
+
+    Madhya Pradesh's under-five release has division fits and no state fit,
+    so the state has no observed model of its own while each division does.
+    """
+
+    default = "No observed model is available for this place and outcome."
+    rows = session.execute(
+        select(AdminUnit.id, AppGeography.level_label)
+        .join(AppGeography, AppGeography.id == AdminUnit.app_geography_id)
+        .where(AppGeography.parent_id == geography.id)
+    ).all()
+    covered = get_active_model_mappings(
+        session, [row.id for row in rows], outcome=outcome
+    )
+    labels = [row.level_label for row in rows if row.id in covered]
+    if not labels:
+        return default
+    level = (labels[0] or "area").lower()
+    return (
+        f"This model covers each {level}, not {geography.name} as a whole. "
+        f"Choose a {level} to see observed estimates."
     )
 
 

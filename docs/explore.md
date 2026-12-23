@@ -45,6 +45,14 @@ heat share for the same place, time and month.
 
 ## Historical and projected
 
+Some releases are fitted only for the areas inside a place: Madhya Pradesh's
+under-five mortality release has a fit for each division and none for the
+state (`coverage_gaps` in its release file). Such a place says "Estimated for
+each division, not Madhya Pradesh as a whole. Choose one on the map." on
+Observed and Forecasted, and the dashboard's observed capability gives the
+same reason, instead of "no estimate". A state figure needs a state fit from
+the modeller; CHART does not add up the divisions.
+
 On Observed the seasonal cycle is the selected year's observed months against
 the average year, with the year's average share; months with no heat excess
 count as 0%. On Projected it is the period's typical year against

@@ -23,39 +23,46 @@ suggestion flow.
 
 ## Suggesting an action
 
-1. Assign a reviewer in Airtable. Add **Pending review** to **Status** on
-   **Generic actions**, **India-only actions** and **Kenya-only actions**. Set `CHART_ACTION_REVIEW_EMAIL` to the team mailbox
-   to use the installation's SMTP settings. Each accepted proposal triggers
-   a background email with the record ID only. A mail failure logs a warning
-   and leaves the proposal pending. Check the pending queue regularly.
-   Alternatively, leave the mailbox unset and enable an Airtable notification
-   when **Status** becomes **Pending review**.
-2. Configure a dedicated server-side `CHART_SUBMISSION_TOKEN` with record
-   write access restricted to the actions base. Keep the publisher token
-   read-only. Set `AIRTABLE_BASE_ID` for a different base. Limit requests
-   to the submission path at the public ingress.
-3. `/actions/suggest` (frames 05a–05e) asks in seven steps: where the
+1. In the actions base, create a table named **Suggested actions** by
+   importing [`docs/airtable/suggested-actions.csv`](airtable/suggested-actions.csv)
+   (Add or import › CSV file › create a new table). Its columns are all plain
+   text, so it needs no option lists. Set `CHART_SUGGESTIONS_TABLE` only if
+   the table has another name.
+2. Create an Airtable personal access token with `data.records:write` on the
+   actions base only and set it as `CHART_SUBMISSION_TOKEN` in the server's
+   runtime secrets. Keep the publisher's `AIRTABLE_TOKEN` read-only. Set
+   `AIRTABLE_BASE_ID` for a different base. Without the token every send
+   returns 503 and the page says the draft is kept. Limit requests to the
+   submission path at the public ingress.
+3. Assign a reviewer. Set `CHART_ACTION_REVIEW_EMAIL` to the collaborators'
+   shared mailbox to use the installation's SMTP settings: each suggestion
+   sends a background email with the record ID only. A mail failure logs a
+   warning and leaves the row pending. Alternatively, leave the mailbox unset
+   and use an Airtable notification on new rows in **Suggested actions**.
+4. `/actions/suggest` (frames 05a–05e) asks in seven steps: where the
    action applies (all countries, India only or Kenya only) and who is
    suggesting it; the action, its hazards, outcomes and population; what to
    do, with optional India and Kenya detail, timing, type and level; who is
    responsible; why and what it costs; the evidence; then a review of every
    answer before sending. Only the title, summary and description are
-   required. The draft is kept in the browser as it is typed and cleared once
-   sent. `POST /actions/submissions` creates the row in the scope's table
-   with the base's own columns (title, summary, description and the country
-   detail, the tag fields, rationale, expected outcomes, cost, references,
-   case studies, CHART decision trigger). Tags must be the base's own
-   options (`core/chart/actions/vocabulary.py`; the web's chips are checked
-   against it), so the public cannot add options. Free-text departments and
-   stakeholders and the submitter's name, organisation and email go into
-   **Note to reviewers**, which is never published. CHART sets the status
-   and returns 201 only after Airtable confirms the pending record. Invalid
+   required: they carry a red asterisk, and **Next** (and **Send
+   suggestion**) stay off, with the missing answers listed in red, until
+   they are filled. The draft is kept in the browser as it is typed and
+   cleared once sent. `POST /actions/submissions` adds one row to
+   **Suggested actions** for every scope, with **Where it applies** and
+   **Status** "Pending review", every answer as text (tags comma-separated,
+   names semicolon-separated) and the submitter's name, organisation and
+   email in their own columns. Tags must be the base's own options
+   (`core/chart/actions/vocabulary.py`; the web's chips are checked against
+   it). CHART returns 201 only after Airtable confirms the row. Invalid
    fields return 422. An unavailable queue returns 503, and the page keeps
    the draft. Check Airtable before resending after an ambiguous timeout.
-4. Review the evidence, remove personal data, verify eligibility, add
-   publishable references, hazard, outcome, department and season tags.
-   Choose **Published** or **Declined**. Only published records enter the
-   feed. Pending records and private reviewer notes stay out of the feed.
+5. Review the evidence, remove personal data and verify eligibility. Copy an
+   accepted suggestion into **Generic actions**, **India-only actions** or
+   **Kenya-only actions** with its tags and references, then set its
+   **Status** there to **Published**; mark the suggestion's own **Status**
+   Accepted or Declined. Nothing in **Suggested actions** is ever published:
+   the feed reads only the three action tables.
 
 ## How planners see them
 

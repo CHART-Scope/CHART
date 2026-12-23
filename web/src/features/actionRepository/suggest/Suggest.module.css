@@ -270,6 +270,14 @@
   border-top: 1px solid var(--border-divider);
 }
 
+/* Why Next or Send is off: the required answers still missing. */
+.needs {
+  margin: 0;
+  color: var(--color-hazard);
+  font-size: var(--fs-body);
+  text-align: right;
+}
+
 .failed {
   margin: 0;
   padding: var(--space-3) var(--space-4);

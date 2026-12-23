@@ -15,7 +15,6 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from .publish import DEFAULT_BASE_ID
 from .schemas import CostLevel
 from .vocabulary import (
-    SCOPE_TABLES,
     ActionType,
     Hazard,
     HealthOutcome,
@@ -80,52 +79,61 @@ class SubmissionError(Exception):
     """No confirmed write. Never expose provider responses or credentials."""
 
 
-def airtable_fields(proposal: Proposal) -> dict[str, object]:
-    """The record a suggestion creates, in the action base's own columns.
+SUGGESTIONS_TABLE = "Suggested actions"
+SCOPE_LABELS: dict[str, str] = {
+    "generic": "All countries",
+    "IN": "India only",
+    "KE": "Kenya only",
+}
 
-    Free-text names (departments, stakeholders) and the submitter go in the
-    reviewers' note: they are not options of the base, and the note is never
-    published (``publish`` copies only allowed fields).
+
+def suggestions_table() -> str:
+    return os.getenv("CHART_SUGGESTIONS_TABLE", "").strip() or SUGGESTIONS_TABLE
+
+
+def airtable_fields(proposal: Proposal) -> dict[str, str]:
+    """The row a suggestion adds to the base's own "Suggested actions" table.
+
+    Every column is plain text, so the table is made by importing
+    ``docs/airtable/suggested-actions.csv`` and needs no option lists; tags
+    are written as the base's option names, comma-separated. Reviewers copy
+    an accepted suggestion into Generic, India-only or Kenya-only actions,
+    so nothing here is ever published.
     """
 
-    fields: dict[str, object] = {
+    who = proposal.submitter
+    fields: dict[str, str] = {
         "Title": proposal.title,
+        "Where it applies": SCOPE_LABELS[proposal.scope],
+        "Status": "Pending review",
         "Summary": proposal.summary,
         "Description and key steps": proposal.description,
         "India - Description and key steps": proposal.description_in,
         "Kenya - Description and key steps": proposal.description_ke,
-        "Climate hazard": proposal.hazards,
-        "Health outcome": proposal.health_outcomes,
-        "Target population": proposal.target_populations,
-        "Timing": proposal.timing,
-        "Action type": proposal.action_types,
-        "Level": proposal.levels,
+        "Climate hazard": ", ".join(proposal.hazards),
+        "Health outcome": ", ".join(proposal.health_outcomes),
+        "Target population": ", ".join(proposal.target_populations),
+        "Timing": ", ".join(proposal.timing),
+        "Action type": ", ".join(proposal.action_types),
+        "Level": ", ".join(proposal.levels),
+        "Responsible department": "; ".join(proposal.departments),
+        "Responsible stakeholders": "; ".join(proposal.stakeholders),
+        "India stakeholders": "; ".join(proposal.stakeholders_in),
+        "Kenya stakeholders": "; ".join(proposal.stakeholders_ke),
+        "Other stakeholders": proposal.other_stakeholders,
         "Rationale": proposal.rationale,
         "Expected outcomes": proposal.expected_outcomes,
-        "Cost level": proposal.cost_level,
+        "Cost level": proposal.cost_level or "",
         "Cost reasoning": proposal.cost_reasoning,
         "References": proposal.references,
         "Case studies": proposal.case_studies,
         "CHART decision trigger": proposal.decision_trigger,
-        "Note to reviewers": _reviewer_note(proposal),
-        "Status": "Pending review",
+        "Submitted by": who.name,
+        "Organisation": who.organisation,
+        "Email": who.email,
+        "Note to reviewers": proposal.note,
     }
     return {name: value for name, value in fields.items() if value}
-
-
-def _reviewer_note(proposal: Proposal) -> str:
-    who = proposal.submitter
-    lines = [
-        ("Submitted by", ", ".join(v for v in (who.name, who.organisation) if v)),
-        ("Email", who.email),
-        ("Responsible department", "; ".join(proposal.departments)),
-        ("Responsible stakeholders", "; ".join(proposal.stakeholders)),
-        ("India stakeholders", "; ".join(proposal.stakeholders_in)),
-        ("Kenya stakeholders", "; ".join(proposal.stakeholders_ke)),
-        ("Other stakeholders", proposal.other_stakeholders),
-        ("Note", proposal.note),
-    ]
-    return "\n".join(f"{label}: {value}" for label, value in lines if value)
 
 
 async def submit_proposal(proposal: Proposal) -> str:
@@ -134,7 +142,7 @@ async def submit_proposal(proposal: Proposal) -> str:
         raise SubmissionError
     base = os.getenv("AIRTABLE_BASE_ID", "").strip() or DEFAULT_BASE_ID
     api = os.getenv("AIRTABLE_API_URL", "https://api.airtable.com").rstrip("/")
-    table = quote(SCOPE_TABLES[proposal.scope], safe="")
+    table = quote(suggestions_table(), safe="")
     # A create is not idempotent. Do not replay an ambiguous timeout.
     async with httpx.AsyncClient(timeout=10) as client:
         try:
@@ -158,7 +166,7 @@ async def submit_proposal(proposal: Proposal) -> str:
     return record["id"]
 
 
-def notify_reviewer(record_id: str, table: str = "Generic actions") -> None:
+def notify_reviewer(record_id: str) -> None:
     """A failed alert must never cause a second Airtable create."""
     recipient = os.getenv("CHART_ACTION_REVIEW_EMAIL", "").strip()
     if not recipient:
@@ -169,7 +177,7 @@ def notify_reviewer(record_id: str, table: str = "Generic actions") -> None:
         note["To"] = recipient
         note["Subject"] = "CHART action pending review"
         note.set_content(
-            f"Open {table} in Airtable and review record {record_id}. "
+            f"Open {suggestions_table()} in Airtable and review record {record_id}. "
             "Check the evidence and tags before publishing."
         )
         host = os.environ["SMTP_HOST"]

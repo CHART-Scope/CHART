@@ -214,10 +214,11 @@ OPERATION_DOCUMENTATION: dict[
         description=(
             "Accepts a public suggestion (scope, title, summary, description, "
             "optional country detail, tags from the action base's own options, "
-            "rationale, cost and evidence) into the private Airtable review queue "
-            "of its scope's table with status Pending review. Free-text names and "
-            "the submitter's details go only into the private reviewer note. Nothing is published by this call: only a reviewer "
-            "can tag and publish it, and pending rows never enter the public feed. "
+            "rationale, cost and evidence) as one row of the private Airtable "
+            "table Suggested actions, every answer as text, with status Pending "
+            "review. Nothing is published by this call: a reviewer copies an "
+            "accepted suggestion into an action table, and the Suggested actions "
+            "table never enters the public feed. "
             "Disabled (503) unless the installation configures a submission token."
         ),
         success_responses={

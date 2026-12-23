@@ -271,6 +271,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
       CHART_SUBMISSION_TOKEN: ${CHART_SUBMISSION_TOKEN:-}
+      CHART_SUGGESTIONS_TABLE: ${CHART_SUGGESTIONS_TABLE:-}
       AIRTABLE_BASE_ID: ${AIRTABLE_BASE_ID:-}
       # Only the server that counts installations (docs/telemetry.md).
       CHART_TELEMETRY_COLLECT: ${CHART_TELEMETRY_COLLECT:-false}

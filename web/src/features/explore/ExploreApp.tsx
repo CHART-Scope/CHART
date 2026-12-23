@@ -590,6 +590,13 @@ export function ExploreApp() {
         high: null,
         tmax: null,
       }));
+  // A place whose model was fitted for the areas inside it (MP's under-five
+  // release has division fits, no state fit) says so, rather than "none".
+  const inner = children(places, focusId)[0];
+  const insideOnly =
+    !focusStale && focusData !== null && inner
+      ? `Estimated for each ${inner.levelLabel.toLowerCase() || "area"}, not ${focus?.name ?? "this place"} as a whole. Choose one on the map.`
+      : null;
   // The one estimate at the top, for whichever time is chosen.
   const projectionPart = outlook?.period_summary
     .find((row) => row.period === period)
@@ -617,7 +624,9 @@ export function ExploreApp() {
         empty: "–",
         message: placeMonths
           ? "No forecast for this month"
-          : "No forecast for this place yet",
+          : forecastMonths.length > 0 && insideOnly
+            ? insideOnly
+            : "No forecast for this place yet",
       };
     }
     if (state.time === "projection") {
@@ -644,7 +653,11 @@ export function ExploreApp() {
       when: observed?.month ? monthLabel(observed.month) : null,
       detail: null,
       empty: estimate ? "No heat excess" : "–",
-      message: estimate?.message ?? "No published estimate for this month",
+      message:
+        estimate?.message ??
+        (!observed && observedMonths.length > 0 && insideOnly
+          ? insideOnly
+          : "No published estimate for this month"),
     };
   })();
   const forecastBody =
