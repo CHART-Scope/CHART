@@ -181,6 +181,11 @@ export function monthLabel(month: string): string {
   return `${MONTH_LABELS[Number(number) - 1]} ${year}`;
 }
 
+/** "1 Oct 2026" for an ISO day (YYYY-MM-DD). */
+export function dayLabel(day: string): string {
+  return `${Number(day.slice(8, 10))} ${monthLabel(day.slice(0, 7))}`;
+}
+
 /** "Dec–Mar" for a season that may wrap the year end. */
 export function seasonLabel(months: number[]): string {
   if (!months.length) return "";

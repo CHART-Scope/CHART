@@ -121,6 +121,8 @@ export type ObservedRisk = {
   selector: string;
   selector_note: string | null;
   month: string | null;
+  /** The day the month's ERA5 temperatures were last refreshed (YYYY-MM-DD). */
+  refreshed_on?: string | null;
   available_months: string[];
   estimate: ObservedEstimate | null;
   inputs: ObservedInput[];

@@ -426,6 +426,8 @@ def test_existing_kenya_observed_survives_new_projection_release(
     data = response.json()
     assert data["release"] == "v2_2026_10_06"
     assert data["month"] == "2026-09"
+    # When the seeded ERA5 run behind the month was made (e2e/seed_observed.py).
+    assert data["refreshed_on"] == "2026-10-01"
     assert data["estimate"] is not None
     assert data["inputs"]
     if outcome == "lbw":
@@ -518,6 +520,8 @@ def test_existing_india_monthly_results_remain_separate_from_new_projection(
     body = observed.json()
     assert body["release"] == result["model_release_id"]
     assert body["month"] == "2026-09" and "2026-09" in body["available_months"]
+    # India's fixture holds monthly ERA5 only, and under-five reads daily rows.
+    assert body["refreshed_on"] == ("2026-10-01" if outcome == "lbw" else None)
     assert body["estimate"]["ratio"]["value"] == result["odds_ratio"]
     assert body["estimate"]["value_percent"] == (
         result["attributable_fraction_milli"] / 10

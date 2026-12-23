@@ -11860,6 +11860,18 @@
             ],
             "title": "Month"
           },
+          "refreshed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refreshed On"
+          },
           "available_months": {
             "items": {
               "type": "string"
