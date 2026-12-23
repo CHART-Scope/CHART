@@ -278,7 +278,7 @@ jobs:
       # No SSH key and no open port: the workflow signs in with OIDC, drops the
       # two files the host needs in the private backups bucket, and asks
       # Systems Manager to run the release on the host.
-      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
