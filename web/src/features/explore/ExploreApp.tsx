@@ -436,26 +436,38 @@ export function ExploreApp() {
           ),
       };
     }
-    // The observed map does not wait for the frame's months: without a month
-    // in the link it asks for the newest (the API's default), in parallel with
-    // the panel's reads; a linked month is asked for directly, and only a month
-    // the frame turns out not to hold falls back to the newest.
-    const held = !frameReady || observedMonths.includes(state.month ?? "");
-    const chosen =
-      state.month && held && !(frameReady && state.month === frameInfo.newest)
-        ? state.month
-        : null;
-    return {
-      key: `observed-map|${geo}|${outcome}|${chosen ?? "latest"}`,
+    // The observed map does not wait for the frame's months: until they are
+    // known it asks for the linked month, or the newest (the API's default),
+    // in parallel with the panel's reads. Once they are known it shows the
+    // month the panel shows. The API's newest is the newest month any area
+    // holds, which can be older than the frame's own (India: the state had
+    // November while its divisions stopped at October), so the default map
+    // showed October's colours under a "Nov 2026" label. When the frame's
+    // newest is shown, the default read (in flight or done) answers if it is
+    // for that month; only a different month is asked for again.
+    const latest = {
+      key: `observed-map|${geo}|${outcome}|latest`,
       load: () =>
         loadWithOutlines(geo, (geometry) =>
-          fetchObservedRiskMap(
-            geo,
-            null,
-            { outcome, month: chosen ?? undefined },
-            geometry,
-          ),
+          fetchObservedRiskMap(geo, null, { outcome }, geometry),
         ),
+    };
+    const chosen = frameReady ? observedMonth : state.month;
+    if (!chosen) return latest;
+    const exact = () =>
+      loadWithOutlines(geo, (geometry) =>
+        fetchObservedRiskMap(geo, null, { outcome, month: chosen }, geometry),
+      );
+    return {
+      key: `observed-map|${geo}|${outcome}|${chosen}`,
+      load:
+        frameReady && chosen === frameInfo.newest
+          ? () =>
+              cached(latest.key, latest.load).then(
+                (response) => (response.month === chosen ? response : exact()),
+                exact,
+              )
+          : exact,
     };
   })();
   const mapKey = mapRead?.key ?? null;

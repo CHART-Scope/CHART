@@ -28,6 +28,7 @@ from chart.shared.db.models import (
     AdminUnit,
     ClimateInputMonthRecord,
     ClimateInputWindowRecord,
+    DataLabel,
     DistrictClimate,
     PredictionRequestRecord,
     PredictionResult,
@@ -37,6 +38,7 @@ from chart.shared.db.session import get_session_factory
 from .daily_windows import build_and_persist_daily_input_window, daily_contract
 from chart.health_impact.materialize import _resolve_scenario_label
 from .prediction_results import (
+    climate_data_label,
     integrity_problem,
     resolve_horizon,
     upsert_prediction_result,
@@ -149,7 +151,9 @@ def submit_prediction(
         request=request,
         windows=windows,
     )
-    if stored is not None:
+    if stored is not None and not _forecast_superseded(
+        stored, request, now=current_time
+    ):
         return stored
 
     # A run already under way for this place, month and outcome is the answer
@@ -167,6 +171,7 @@ def submit_prediction(
         model_release_id=place.model.release_id,
         request=request,
         windows=windows,
+        now=current_time,
     )
     if live is not None:
         if isinstance(live, PredictResponse):
@@ -862,6 +867,7 @@ def _live_request_for(
     model_release_id: str,
     request: PredictRequest,
     windows: set[int],
+    now: datetime | None = None,
 ) -> PredictResponse | PredictionAcceptedResponse | None:
     """An existing request for this grain that still counts, if there is one.
 
@@ -922,6 +928,11 @@ def _live_request_for(
                     item.pregnancy_window or 0
                     for item in done.predictions or [done.prediction]
                 }
+                if _forecast_superseded(done, request, now=now or _now()):
+                    # Scored from a seasonal forecast before the month ended;
+                    # that run no longer answers for it, but an older one
+                    # would be no better, so stop looking.
+                    return None
                 if windows <= covered:
                     return done
                 continue
@@ -931,6 +942,28 @@ def _live_request_for(
             if set(request.selected_pregnancy_windows()) <= asked:
                 return _accepted(record)
         return None
+
+
+def _forecast_superseded(
+    result: PredictResponse, request: PredictRequest, *, now: datetime
+) -> bool:
+    """Whether a month scored from a seasonal forecast has since ended.
+
+    A stored result is keyed on place, outcome, release, month, scenario and
+    horizon, not on the climate it stood on. So a month first asked for while
+    it lay ahead (scored from C3S) kept answering after it ended, and the
+    observed scoring that runs once ERA5 is loaded got the forecast back and
+    never stored the reanalysis row the observed views read: Madhya Pradesh's
+    divisions had no observed low birth weight for November 2026. A completed
+    month is routed to ERA5 (``resolve_month_source``), so asking again scores
+    it from reanalysis, and the upsert replaces the forecast row.
+    """
+
+    if request.planning_target != "month" or request.projection_scenario is not None:
+        return False
+    if climate_data_label(result) != DataLabel.forecast:
+        return False
+    return request.planning_date.replace(day=1) < now.date().replace(day=1)
 
 
 def _stored_result_for(

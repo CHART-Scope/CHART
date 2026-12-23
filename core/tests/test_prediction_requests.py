@@ -1298,3 +1298,68 @@ def test_a_district_without_a_model_is_scored_with_its_nearest_ancestors(
     with session_factory() as session:
         stored = session.scalars(select(PredictionResult)).all()
     assert [row.admin_unit_id for row in stored] == [district_id]
+
+
+def test_a_month_scored_from_forecast_is_scored_again_once_it_has_ended(
+    session_factory, monkeypatch
+) -> None:
+    """A forecast result stops answering for its month once the month is over.
+
+    Results are keyed on place, outcome, release, month, scenario and horizon,
+    not on the climate they stood on, so November 2026, first scored from C3S
+    while it lay ahead, kept answering after ERA5 for it was loaded. The
+    observed scoring then never stored the reanalysis row the observed views
+    read, and Madhya Pradesh's divisions showed no low birth weight for it.
+    """
+    from chart.climate import requests as prediction_requests
+
+    monkeypatch.setenv("CLIMATE_USE_FIXTURE", "1")
+    _seed_three_climate_months(session_factory)
+    with patch("chart.climate.service.score_lbw_model", return_value=_score()):
+        first = submit_prediction(
+            _request(), session_factory=session_factory, now=TEST_NOW
+        )
+    assert isinstance(first, PredictResponse)
+    as_forecast = first.model_copy(
+        update={
+            "climate": [
+                item.model_copy(
+                    update={"source_class": "seasonal", "data_label": "forecast"}
+                )
+                for item in first.climate
+            ]
+        }
+    )
+    with session_factory() as session:
+        record = session.get(PredictionRequestRecord, first.request_id)
+        record.result_payload = as_forecast.model_dump(mode="json")
+        session.commit()
+
+    def asked(now: datetime):
+        return prediction_requests._live_request_for(
+            session_factory,
+            admin_unit_id=_admin_unit_id(session_factory),
+            model_release_id="lbw-demo-v1",
+            request=_request(),
+            windows={1},
+            now=now,
+        )
+
+    # While July lasts, the forecast is still the answer for July.
+    assert isinstance(asked(TEST_NOW), PredictResponse)
+    assert (
+        prediction_requests._forecast_superseded(as_forecast, _request(), now=TEST_NOW)
+        is False
+    )
+    # Once July is over it is not, and a reanalysis result never is.
+    august = TEST_NOW + timedelta(days=20)
+    assert asked(august) is None
+    assert prediction_requests._forecast_superseded(as_forecast, _request(), now=august)
+    assert not prediction_requests._forecast_superseded(first, _request(), now=august)
+
+
+def _admin_unit_id(session_factory) -> int:
+    with session_factory() as session:
+        return session.scalar(
+            select(AdminUnit.id).where(AdminUnit.code == "madhya-pradesh")
+        )
