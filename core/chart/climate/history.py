@@ -236,6 +236,9 @@ def score_observed(
                         pregnancy_windows=stages,
                     ),
                     session_factory=factory,
+                    # Stored for every validated window, whatever the
+                    # dashboard currently offers (see submit_prediction).
+                    apply_display_settings=False,
                 )
             except Exception as error:  # noqa: BLE001 - reported per month
                 report.unscored[key] = getattr(error, "code", type(error).__name__)
@@ -247,6 +250,12 @@ def score_observed(
                 # attempt was handed to the worker; either way it completes there.
                 report.unscored[key] = QUEUED
     log(f"{country_code}: {report.scored} stored, {len(report.unscored)} not scored")
+    # Why, by reason, so a refusal is seen rather than an empty map later.
+    reasons: dict[str, list[str]] = {}
+    for key, code in report.unscored.items():
+        reasons.setdefault(str(code), []).append(key)
+    for code, keys in sorted(reasons.items()):
+        log(f"{country_code}: not scored, {code}: {len(keys)} (e.g. {keys[0]})")
 
 
 def main(argv: list[str] | None = None) -> int:
