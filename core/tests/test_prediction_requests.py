@@ -1298,3 +1298,41 @@ def test_a_district_without_a_model_is_scored_with_its_nearest_ancestors(
     with session_factory() as session:
         stored = session.scalars(select(PredictionResult)).all()
     assert [row.admin_unit_id for row in stored] == [district_id]
+
+
+def test_observed_scoring_stores_windows_the_dashboard_has_switched_off(
+    session_factory, monkeypatch
+) -> None:
+    """Display settings limit what is offered, not what CHART stores.
+
+    India's LBW windows 2 and 3 were switched off on 12 Nov 2026. Observed
+    scoring asks for every validated window, so each request was refused as
+    MODEL_PREGNANCY_WINDOW_DISABLED and no month after that was stored for
+    Madhya Pradesh's divisions and districts.
+    """
+    from chart.climate import service as climate_service
+    from chart.climate.service import ClimateServiceError
+    from chart.model_settings.service import LiveRestriction
+
+    monkeypatch.setattr(
+        climate_service,
+        "live_restriction",
+        lambda *_args, **_kwargs: LiveRestriction(
+            windows=frozenset({1}),
+            scenarios=frozenset(),
+            data_modes=frozenset({"observed", "seasonal", "projection"}),
+        ),
+    )
+    request = _request().model_copy(update={"pregnancy_windows": (3, 2, 1)})
+    # A planner still cannot ask for a window that is switched off...
+    with pytest.raises(ClimateServiceError) as refused:
+        submit_prediction(request, session_factory=session_factory, now=TEST_NOW)
+    assert refused.value.code == "MODEL_PREGNANCY_WINDOW_DISABLED"
+    # ...but CHART's own observed scoring is not refused.
+    accepted = submit_prediction(
+        request,
+        session_factory=session_factory,
+        now=TEST_NOW,
+        apply_display_settings=False,
+    )
+    assert accepted.status == "queued"

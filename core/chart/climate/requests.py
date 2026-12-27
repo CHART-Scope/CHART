@@ -87,11 +87,19 @@ def submit_prediction(
     session_factory=None,
     now: datetime | None = None,
     inline: bool = True,
+    apply_display_settings: bool = True,
 ) -> PredictResponse | PredictionAcceptedResponse:
     """Create one versioned request and score it now when its inputs are stored.
 
     Otherwise (observations still to be pulled) the worker prepares and scores
     it, and the caller polls the returned request.
+
+    ``apply_display_settings=False`` is for CHART's own observed scoring. The
+    model settings decide what the dashboard offers, not what is stored: it
+    stores every validated window so a window switched back on has its
+    history. Applying them there refused the whole request once India's LBW
+    windows 2 and 3 were switched off (12 Nov 2026), so no observed month was
+    stored for Madhya Pradesh's divisions and districts after that.
     """
 
     place = validate_prediction_request(request, session_factory=session_factory)
@@ -110,7 +118,8 @@ def submit_prediction(
             409,
             ",".join(str(window) for window in unsupported_windows),
         )
-    require_enabled_by_settings(request, session_factory=session_factory, now=now)
+    if apply_display_settings:
+        require_enabled_by_settings(request, session_factory=session_factory, now=now)
     session_factory = session_factory or get_session_factory()
     current_time = now or _now()
     source_as_of = current_time.date()

@@ -147,6 +147,9 @@ export type KenyaOptions = {
   observedStatus?: number;
   /** Saved settings to start from, per outcome; the defaults otherwise. */
   settings?: Partial<Record<(typeof OUTCOMES)[number], Partial<Values>>>;
+  /** The month the observed map names when asked for none: the API's newest
+   * month any area holds, which can be older than the country's own. */
+  latestMapMonth?: string;
 };
 
 export async function installKenya(
@@ -242,9 +245,12 @@ export async function installKenya(
       return json(route, { error: "VIEW_TURNED_OFF" }, 404);
     if (!values) return json(route, { error: "OBSERVED_NOT_AVAILABLE" }, 404);
     if (!enabled) return json(route, { error: "OUTLOOK_SELECTION_INVALID" }, 422);
+    // The month mapped, as the API names it.
+    const named = url.searchParams.get("month") ?? options.latestMapMonth ?? month;
     return json(route, {
       ...fixtures.mapFrame,
       outcome,
+      month: named,
       metric: "heat_attributable_share_observed_month",
       areas: fixtures.mapFrame.areas.map((area) => ({
         ...area,

@@ -720,3 +720,21 @@ test("a place modelled only for the areas inside it says so", async ({ page }) =
     "Estimated for each",
   );
 });
+
+test("the map shows the panel's month when the API's newest is older", async ({
+  page,
+}) => {
+  // India's state held November while its divisions stopped at October, so
+  // the map's default read (the newest month any area holds) came back for
+  // October and was drawn under the panel's "Nov 2026".
+  await page.route("https://tiles.openfreemap.org/**", (route) => route.abort());
+  const api = await installKenya(page, true, ["/kenya"], { latestMapMonth: "2026-06" });
+  await page.goto("/explore?frame=geo-ke&outcome=lbw");
+  await expect(page.getByTestId("explore-estimate")).toContainText("Aug 2026");
+  const mapReads = () =>
+    api.requests.filter((item) => item.includes("/heat-outlook/geo-ke/observed/map"));
+  await expect
+    .poll(() => mapReads().some((item) => item.includes("month=2026-08")))
+    .toBe(true);
+  expect(mapReads()).toHaveLength(2);
+});
