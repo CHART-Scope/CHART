@@ -63,6 +63,21 @@ The repository aims to support:
 - **local adaptation** by public institutions and implementation partners;
 - **shared improvements** through an open contribution and review process.
 
+## Weather downscaling by Expert Analytics
+
+The ~100 m daily climate service CHART integrates (see
+[Weather downscaling integration](weather-downscaling-integration.md)) was
+built by [Expert Analytics](https://www.expertanalytics.no/) as a pro bono
+contribution to CHART, about 160 hours of work in 2026 by their team. Its source lives in the `chart_weather` repository and is
+licensed under `AGPL-3.0-only`, the same licence as CHART, with copyright
+held by Expert Analytics AS. The code is mirrored into CHART unchanged;
+fixes and improvements go back to that repository as pull requests.
+
+The data it serves is derived from Copernicus ERA5-Land, CHELSA, the
+Copernicus DEM and ESA WorldCover, each with its own attribution
+requirement. Those lines are listed in the integration note and must appear
+wherever the downscaled values are shown or redistributed.
+
 ## Data, models, and imported content
 
 The repository licence does not erase separate rights attached to third-party
